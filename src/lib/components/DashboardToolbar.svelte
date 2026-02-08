@@ -1,75 +1,93 @@
 <script>
-	import UserPopup from './UserPopup.svelte'
-	import { show } from '$lib/components/Modal.svelte'
-	import { page } from '$app/stores'
-	import ServerLogo from '$lib/ui/ServerLogo.svelte'
-	import Icon from '@iconify/svelte'
+  import UserPopup from './UserPopup.svelte'
+  import { show } from '$lib/components/Modal.svelte'
+  import { page } from '$app/stores'
+  import ServerLogo from '$lib/ui/ServerLogo.svelte'
+  import Icon from '@iconify/svelte'
+
+  export let filter
 </script>
 
 <header role="navigation" aria-label="main navigation">
-	<div class="logo">
-		<ServerLogo />
-	</div>
-	<nav class="nav">
-		{#if $page.data.user.admin}
-			<button class="link" on:click={() => show('INVITE_COLLABORATORS')}>Members</button>
-		{/if}
-		{#if $page.data.user.role === 'DEV'}
-			<a class="link with-icon" href="https://docs.primocms.org/" target="blank">
-				<span class="docs">Docs</span>
-				<Icon icon="gridicons:external" />
-			</a>
-		{/if}
-		<UserPopup />
-	</nav>
+  <div class="logo">
+    <ServerLogo />
+  </div>
+  <nav class="nav">
+    <input type="search" placeholder="Website search..." bind:value={filter} />
+    {#if $page.data.user.admin}
+      <button class="link" on:click={() => show('INVITE_COLLABORATORS')}>
+        Members
+      </button>
+    {/if}
+    {#if $page.data.user.role === 'DEV'}
+      <a
+        class="link with-icon"
+        href="https://docs.primocms.org/"
+        target="blank"
+      >
+        <span class="docs">Docs</span>
+        <Icon icon="gridicons:external" />
+      </a>
+    {/if}
+    <UserPopup />
+  </nav>
 </header>
 
 <style lang="postcss">
-	header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		color: var(--color-gray-3);
-		margin-bottom: 1rem;
-	}
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--color-gray-3);
+    margin-bottom: 1rem;
+  }
 
-	.nav {
-		display: flex;
-		gap: 1.25rem;
-		align-items: center;
-	}
+  .nav {
+    display: flex;
+    gap: 1.25rem;
+    align-items: center;
+  }
 
-	.logo {
-		width: 7rem;
-		object-fit: contain;
-	}
+  .logo {
+    width: 7rem;
+    object-fit: contain;
+  }
 
-	.link {
-		border-bottom: 2px solid transparent;
-		display: flex;
-		font-size: 14px;
+  .link {
+    border-bottom: 2px solid transparent;
+    display: flex;
+    font-size: 14px;
 
-		&:hover {
-			border-color: var(--primo-color-brand);
-		}
+    &:hover {
+      border-color: var(--primo-color-brand);
+    }
 
-		&.with-icon {
-			display: grid;
-			grid-template-columns: auto auto;
-			gap: 0.5rem;
-			place-items: center;
-		}
-	}
+    &.with-icon {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 0.5rem;
+      place-items: center;
+    }
+  }
 
-	nav {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
 
-		.link {
-			&:last-child {
-				margin-right: 0;
-			}
-		}
-	}
+    .link {
+      &:last-child {
+        margin-right: 0;
+      }
+    }
+  }
+  input {
+    border: 1px solid #333333;
+    background: #1f1f1f;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.25rem;
+    height: 100%;
+    font-size: var(--font-size-2);
+    color: #858585;
+  }
 </style>

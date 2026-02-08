@@ -3,7 +3,7 @@
   import Icon from '@iconify/svelte'
   import { page } from '$app/stores'
   import DashboardToolbar from '$lib/components/DashboardToolbar.svelte'
-  import SiteThumbnail from '$lib/components/SiteThumbnail.svelte'
+  // import SiteThumbnail from '$lib/components/SiteThumbnail.svelte'
   import { show, hide } from '$lib/components/Modal.svelte'
   import * as actions from '$lib/actions'
   import { invalidate } from '$app/navigation'
@@ -53,76 +53,87 @@
   }
 
   let siteBeingEdited = { id: null, element: null }
+  let filter = ''
 </script>
 
 <main class="primo-reset">
   <div class="container">
-    <DashboardToolbar />
+    <DashboardToolbar bind:filter />
     <div class="sites-container">
       <ul class="sites">
         {#each data.sites as site, i (site.id)}
-          <li>
-            <a class="site-link" href={site.url}>
-              <SiteThumbnail {site} />
-            </a>
-            <div class="site-info">
-              <div class="site-name">
-                {#if siteBeingEdited.id === site.id}
-                  <form
-                    on:submit|preventDefault={() => (siteBeingEdited = { id: null, element: null })}
-                  >
-                    <input
-                      bind:this={siteBeingEdited.element}
-                      on:blur={() => rename_site(site.id, site.name)}
-                      class="reset-input"
-                      type="text"
-                      bind:value={site.name}
-                    />
-                  </form>
-                {:else}
-                  <a data-sveltekit-prefetch href={site.url}>
-                    <span>{site.name}</span>
-                    <Icon icon="ic:round-chevron-right" />
-                  </a>
-                {/if}
-              </div>
-              <span class="site-url">{site.url}</span>
-              {#if getContext('DEBUGGING')}
-                <button
-                  style="font-size:0.75rem;cursor:pointer;text-align:left"
-                  on:click={(e) => {
-                    navigator.clipboard.writeText(e.target.innerText)
-                    e.target.style.opacity = '0.5'
-                  }}
-                >
-                  {site.id}
-                </button>
-              {/if}
-              {#if $page.data.user.admin}
-                <div class="buttons">
-                  <button on:click={() => beginInvitation(site)} class="site-button">
-                    <Icon icon="clarity:users-solid" />
-                    <span>Collaborators</span>
-                  </button>
+          {#if !filter.length || (filter.length && site.name
+                .toLowerCase()
+                .includes(filter))}
+            <li>
+              <div class="site-info">
+                <div class="site-name">
+                  {#if siteBeingEdited.id === site.id}
+                    <form
+                      on:submit|preventDefault={() =>
+                        (siteBeingEdited = { id: null, element: null })}
+                    >
+                      <input
+                        bind:this={siteBeingEdited.element}
+                        on:blur={() => rename_site(site.id, site.name)}
+                        class="reset-input"
+                        type="text"
+                        bind:value={site.name}
+                      />
+                    </form>
+                  {:else}
+                    <a data-sveltekit-prefetch href={site.url}>
+                      <span>{site.name}</span>
+                      <Icon icon="ic:round-chevron-right" />
+                    </a>
+                  {/if}
+                </div>
+                <span class="site-url">{site.url}</span>
+                {#if getContext('DEBUGGING')}
                   <button
-                    class="site-button"
-                    on:click={async () => {
-                      siteBeingEdited = { id: site.id, element: null }
-                      await tick()
-                      siteBeingEdited.element.focus()
+                    style="font-size:0.75rem;cursor:pointer;text-align:left"
+                    on:click={(e) => {
+                      navigator.clipboard.writeText(e.target.innerText)
+                      e.target.style.opacity = '0.5'
                     }}
                   >
-                    <Icon icon="material-symbols:edit-square-outline-rounded" />
-                    <span>Rename</span>
+                    {site.id}
                   </button>
-                  <button class="site-button" on:click={() => delete_site(site)}>
-                    <Icon icon="pepicons-pop:trash" />
-                    <span>Delete</span>
-                  </button>
-                </div>
-              {/if}
-            </div>
-          </li>
+                {/if}
+                {#if $page.data.user.admin}
+                  <div class="buttons">
+                    <button
+                      on:click={() => beginInvitation(site)}
+                      class="site-button"
+                    >
+                      <Icon icon="clarity:users-solid" />
+                      <span>Collaborators</span>
+                    </button>
+                    <button
+                      class="site-button"
+                      on:click={async () => {
+                        siteBeingEdited = { id: site.id, element: null }
+                        await tick()
+                        siteBeingEdited.element.focus()
+                      }}
+                    >
+                      <Icon
+                        icon="material-symbols:edit-square-outline-rounded"
+                      />
+                      <span>Rename</span>
+                    </button>
+                    <button
+                      class="site-button"
+                      on:click={() => delete_site(site)}
+                    >
+                      <Icon icon="pepicons-pop:trash" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            </li>
+          {/if}
         {/each}
         {#if data.user.server_member}
           <li>
