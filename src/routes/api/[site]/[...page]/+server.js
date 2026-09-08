@@ -125,8 +125,6 @@ export async function GET({ url, params }) {
     },
   }))
 
-  console.log({ sections_data })
-
   return json({
     site,
     page,
