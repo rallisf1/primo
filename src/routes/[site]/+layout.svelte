@@ -88,8 +88,16 @@
 	database_subscribe(async ({ table, action, data, id, match, order }) => {
 		console.log('Accessing database', { table, action, data, id, match, order })
 		let res
-		if (action === 'insert') {
+		if (action === 'save_block') {
+			const { error } = await supabase.rpc('save_block', data)
+			if (error) throw new Error(error.message)
+			return
+		} else if (action === 'insert') {
 			res = await supabase.from(table).insert(data)
+		} else if (action === 'update' && table === 'symbols') {
+			const { error } = await supabase.from(table).update(data).eq('id', id).select('id').single()
+			if (error) throw new Error(error.message)
+			return
 		} else if (action === 'update') {
 			res = await supabase.from(table).update(data).eq('id', id)
 		} else if (action === 'delete') {
