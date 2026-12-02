@@ -1,8 +1,9 @@
 /** @type {import('@sveltejs/kit').ServerLoad} */
 import { redirect } from '@sveltejs/kit'
+import supabase_admin from '$lib/supabase/admin'
 
 export const load = async ({ url, locals: { supabase, getSession } }) => {
-  const { data: symbol } = await supabase.from('symbols').select('index').limit(1)
+  const { data: symbol } = await supabase_admin.from('symbols').select('index').limit(1)
 
   // Check for database misconfigurations
   if (url.pathname !== '/update-notice' && url.pathname !== '/auth') {

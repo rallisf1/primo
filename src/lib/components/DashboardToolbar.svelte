@@ -14,12 +14,12 @@
   </div>
   <nav class="nav">
     <input type="search" placeholder="Website search..." bind:value={filter} />
-    {#if $page.data.user.admin}
+    {#if $page.data.user?.admin}
       <button class="link" on:click={() => show('INVITE_COLLABORATORS')}>
         Members
       </button>
     {/if}
-    {#if $page.data.user.role === 'DEV'}
+    {#if $page.data.user?.role === 'DEV'}
       <a
         class="link with-icon"
         href="https://docs.primocms.org/"

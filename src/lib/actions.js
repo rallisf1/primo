@@ -72,21 +72,6 @@ export const sites = {
       .from('sites')
       .upload(`backups/${site.url}-${site.id}.json`, backup_json)
 
-    if (sections) {
-      await Promise.all(
-        sections.map((section) =>
-          supabase.from('sections').delete().eq('id', section.id)
-        )
-      )
-    }
-
-    await Promise.all([
-      supabase.from('pages').delete().eq('site', site.id),
-      supabase.from('symbols').delete().eq('site', site.id),
-      supabase.from('invitations').delete().eq('site', site.id),
-      supabase.from('collaborators').delete().eq('site', site.id),
-    ])
-
     if (delete_files) {
       let siteFiles = await getFiles('sites', site.id)
       if (siteFiles.length)
@@ -104,7 +89,8 @@ export const sites = {
         )
       }
     }
-    await supabase.from('sites').delete().eq('id', site.id)
+    const { error } = await supabase.rpc('delete_site_records', { site_id: site.id })
+    if (error) throw new Error(error.message)
     invalidate('app:data')
   },
 }

@@ -86,7 +86,6 @@
 	})
 
 	database_subscribe(async ({ table, action, data, id, match, order }) => {
-		console.log('Accessing database', { table, action, data, id, match, order })
 		let res
 		if (action === 'save_block') {
 			const { error } = await supabase.rpc('save_block', data)
@@ -122,7 +121,7 @@
 		if (res.error) {
 			console.log('Database error: ', {
 				res,
-				query: { table, action, data, id, match, order }
+				query: { table, action, id, match, order }
 			})
 		}
 		return res.data
@@ -141,7 +140,7 @@
 </script>
 
 <Primo
-	role={data.user.role}
+	role={data.site_role}
 	data={{
 		site: data.site,
 		pages: data.pages,

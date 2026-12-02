@@ -33,6 +33,7 @@ export async function load(event) {
         .eq('id', session.user.id)
         .single(),
     ]).then(([{ data: sites }, { data: user }]) => {
+      if (!user) return { sites: [], user: null }
       const [server_member] = user.server_members
       const [collaborator] = user.collaborators
 
@@ -47,7 +48,7 @@ export async function load(event) {
             ...user,
             server_member: false,
             admin: false,
-            role: collaborator.role,
+            role: collaborator?.role ?? null,
           }
 
       return {
@@ -57,13 +58,13 @@ export async function load(event) {
     })
 
     // TODO: do this w/ sql
-    const user_sites = sites?.filter(
+    const user_sites = user ? sites?.filter(
       (site) =>
         /*user is server member*/ user.server_member ||
         /*user is site collaborator*/ site.collaborators.some(
           (collaborator) => collaborator.user === user.id
         )
-    )
+    ) : []
 
     return {
       supabase,

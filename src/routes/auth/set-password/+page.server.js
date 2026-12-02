@@ -5,26 +5,14 @@ import { redirect } from '@sveltejs/kit'
 export const actions = {
   default: async ({ request, locals: { supabase } }) => {
     const form_data = await request.formData()
-    const email = form_data.get('email')
     const password = form_data.get('password')
 
-    const { data } = await supabase_admin
-      .from('users')
-      .select('id')
-      .eq('email', email)
-      .single()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Open your invitation link to finish signing up.' }
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) return { success: false, error: error.message }
 
-    const { error } = await supabase_admin.auth.admin.updateUserById(data.id, {
-      password,
-    })
-
-    await supabase_admin.from('invitations').delete().match({ email })
-
-    if (!error) {
-      await supabase.auth.signInWithPassword({ email, password })
-      throw redirect(303, '/')
-    }
-
-    return { success: !error, error }
+    await supabase_admin.from('invitations').delete().eq('email', user.email)
+    throw redirect(303, '/')
   },
 }

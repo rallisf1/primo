@@ -3,6 +3,7 @@
   import Icon from '@iconify/svelte'
   import * as timeago from 'timeago.js'
   import { page } from '$app/stores'
+  import RemoveAccess from './RemoveAccess.svelte'
 
   const { supabase } = $page.data
 
@@ -12,26 +13,17 @@
 
   async function invite_editor() {
     loading = true
-    await supabase.from('invitations').insert({
-      email,
-      inviter_email: $page.data.user.email,
-      role,
-      server_invitation: true,
-    })
-    const { data } = await axios.post('/api/invitations', {
-      url: $page.url.origin,
-      email,
-      role,
-      server_invitation: true,
-    })
-
-    if (data.success) {
+    try {
+      const { data } = await axios.post('/api/invitations', { email, role, server_invitation: true })
+      if (!data.success) throw new Error(data.error)
       invitations = await get_invitations()
-    } else {
-      alert(data.error)
+      editors = await get_collaborators()
+      email = ''
+    } catch (error) {
+      alert(error.response?.data?.message || error.message)
+    } finally {
+      loading = false
     }
-    loading = false
-    email = ''
   }
 
   let editors = []
@@ -119,11 +111,14 @@
     <section>
       <h3 class="subheading">People with Access</h3>
       <ul>
-        {#each editors as { user, role }}
+        {#each editors.filter((member) => member.user) as { id, user, role, admin } (id)}
           <li>
             <span class="letter">{user.email[0]}</span>
             <span class="email">{user.email}</span>
             <span class="role">{Role(role)}</span>
+            {#if $page.data.user?.admin && (!admin || editors.filter((member) => member.admin).length > 1)}
+              <RemoveAccess grantId={id} email={user.email} on:removed={() => editors = editors.filter((member) => member.id !== id)} />
+            {/if}
           </li>
         {/each}
       </ul>

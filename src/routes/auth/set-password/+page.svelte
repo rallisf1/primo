@@ -10,7 +10,7 @@
   let password_again = ''
   $: disabled = !password || !password_again || password !== password_again
 
-  const error = form?.error
+  $: error = form?.error
 </script>
 
 <main in:fade class="primo-reset">
@@ -34,7 +34,6 @@
         <label>
           <span>Email</span>
           <input bind:value={email} type="email" disabled />
-          <input value={email} type="hidden" name="email" />
         </label>
         <label>
           <span>Password</span>

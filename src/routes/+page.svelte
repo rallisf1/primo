@@ -100,7 +100,7 @@
                     {site.id}
                   </button>
                 {/if}
-                {#if $page.data.user.admin}
+                {#if $page.data.user?.admin}
                   <div class="buttons">
                     <button
                       on:click={() => beginInvitation(site)}
@@ -135,7 +135,7 @@
             </li>
           {/if}
         {/each}
-        {#if data.user.server_member}
+        {#if data.user?.server_member}
           <li>
             <button class="create-site" on:click={createSite}>
               {#if loading}

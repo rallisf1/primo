@@ -2,6 +2,7 @@
   import axios from 'axios'
   import * as timeago from 'timeago.js'
   import { page } from '$app/stores'
+  import RemoveAccess from './RemoveAccess.svelte'
 
   export let site
 
@@ -15,32 +16,17 @@
 
   async function invite_editor() {
     loading = true
-    await supabase.from('invitations').insert({
-      email,
-      inviter_email: owner.email,
-      site: site.id,
-      role,
-    })
-    const { data: success } = await axios.post('/api/invitations', {
-      site: site.id,
-      email,
-      role,
-      server_invitation: false,
-      url: $page.url.origin,
-    })
-    if (success) {
-      const { data, error } = await supabase
-        .from('invitations')
-        .select('*')
-        .eq('site', site.id)
-      if (data) {
-        invitations = data
-      }
-    } else {
-      alert('Could not send invitation. Please try again.')
+    try {
+      const { data } = await axios.post('/api/invitations', { email, role, site: site.id })
+      if (!data.success) throw new Error(data.error)
+      invitations = await get_invitations(site.id)
+      editors = await get_collaborators(site.id)
+      email = ''
+    } catch (error) {
+      alert(error.response?.data?.message || error.message)
+    } finally {
+      loading = false
     }
-    email = ''
-    loading = false
   }
 
   let editors = []
@@ -64,12 +50,12 @@
   export async function get_collaborators(site_id) {
     const { data, error } = await supabase
       .from('collaborators')
-      .select(`user (*)`)
+      .select('id, role, user (email)')
       .filter('site', 'eq', site_id)
     if (error) {
       console.error(error)
       return []
-    } else return data.map((item) => item.user)
+    } else return data.filter((item) => item.user)
   }
 </script>
 
@@ -116,11 +102,14 @@
           <span class="email">{owner.email}</span>
           <span class="role">Owner</span>
         </li>
-        {#each editors as { email }}
+        {#each editors as { id, user: { email }, role } (id)}
           <li>
             <span class="letter">{email[0]}</span>
             <span class="email">{email}</span>
-            <span class="role">Editor</span>
+            <span class="role">{role === 'DEV' ? 'Developer' : 'Content Editor'}</span>
+            {#if $page.data.user?.admin}
+              <RemoveAccess grantId={id} {email} siteId={site.id} on:removed={() => editors = editors.filter((member) => member.id !== id)} />
+            {/if}
           </li>
         {/each}
       </ul>

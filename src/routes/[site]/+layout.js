@@ -4,7 +4,7 @@ import { redirect } from '@sveltejs/kit'
 export async function load({ depends, params, parent }) {
   depends('app:data')
 
-  const { supabase, session } = await parent()
+  const { supabase, session, user } = await parent()
 
   if (!session) {
     // the user is not signed in
@@ -56,6 +56,16 @@ export async function load({ depends, params, parent }) {
     throw redirect(303, `/${site_url}/index`)
   }
 
+  const { data: collaboration } = user?.server_member ? {} : await supabase
+    .from('collaborators')
+    .select('role')
+    .eq('site', site.id)
+    .eq('user', session.user.id)
+    .limit(1)
+    .maybeSingle()
+  const site_role = user?.server_member ? user.role : collaboration?.role
+  if (!site_role) throw redirect(303, '/')
+
   // Get sorted pages, symbols, and sections
   const [{ data: pages }, { data: symbols }, { data: sections }] = await Promise.all([
     supabase
@@ -77,5 +87,6 @@ export async function load({ depends, params, parent }) {
     pages,
     sections,
     symbols,
+    site_role,
   }
 }
