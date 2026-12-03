@@ -91,10 +91,19 @@ CREATE TABLE "public"."sections" (
 ALTER TABLE
     "public"."sections" OWNER TO "postgres";
 
--- Enable realtime for 'sections' table
-alter publication supabase_realtime
-add
-    table sections;
+-- Supabase usually precreates this publication. A fresh Tinbase database may not.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime') THEN
+        CREATE PUBLICATION supabase_realtime FOR TABLE public.sections;
+    ELSIF NOT EXISTS (
+        SELECT FROM pg_catalog.pg_publication_tables
+        WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'sections'
+    ) THEN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.sections;
+    END IF;
+END;
+$$;
 
 --
 -- Name: server_members; Type: TABLE; Schema: public; Owner: postgres
