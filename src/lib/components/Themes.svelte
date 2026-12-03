@@ -9,6 +9,7 @@
   const dispatch = createEventDispatcher()
 
   let themes = []
+  let themesUnavailable = false
   axios
     .get(
       'https://primosites.vercel.app/api/primo-landing-page/themes?sections=ff5c3e56-690b-4220-abe9-9f02a74e1599',
@@ -17,6 +18,7 @@
       const [section] = data.sections
       themes = section.templates.filter((template) => template.price === '0' && template.available)
     })
+    .catch(() => { themesUnavailable = true })
 
   let selectedTheme = null
   async function selectTheme(theme) {
@@ -50,6 +52,9 @@
     </div>
   {/if}
 </header>
+{#if themesUnavailable}
+  <p>Could not load themes. You can still import a Primo JSON file.</p>
+{/if}
 <div class="themes">
   {#each active_themes as theme (theme.name)}
     <ThemeThumbnail

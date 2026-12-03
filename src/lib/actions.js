@@ -19,8 +19,8 @@ export const sites = {
     await supabase.from('pages').insert(home_page)
 
     await Promise.all([
-      supabase.from('symbols').insert(symbols),
-      supabase.from('pages').insert(root_pages),
+      symbols.length ? supabase.from('symbols').insert(symbols) : null,
+      root_pages.length ? supabase.from('pages').insert(root_pages) : null,
     ])
 
     // upload preview to supabase storage
@@ -31,10 +31,10 @@ export const sites = {
     }
 
     // create child pages (dependant on parent page IDs)
-    await supabase.from('pages').insert(child_pages)
+    if (child_pages.length) await supabase.from('pages').insert(child_pages)
 
     // create sections (dependant on page IDs)
-    await supabase.from('sections').insert(sections)
+    if (sections.length) await supabase.from('sections').insert(sections)
   },
   update: async (id, props) => {
     const { error } = await supabase.from('sites').update(props).eq('id', id).select('id').single()
