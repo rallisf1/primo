@@ -1,46 +1,32 @@
-import { json, error as server_error } from '@sveltejs/kit';
+import { error, json } from '@sveltejs/kit'
 import supabase_admin from '$lib/supabase/admin'
+import { validSiteId } from '$lib/server/build/request.js'
+import { validDestination } from '$lib/server/build/providers.js'
 import axios from 'axios'
 
 export async function POST({ request, locals }) {
+  if (!await locals.getSession()) throw error(401, 'Sign in to delete a repository')
+  const { data: admin } = await locals.supabase.rpc('is_server_admin')
+  if (!admin) throw error(403, 'Only server administrators can delete a repository')
+  const { site_id } = await request.json()
+  if (!validSiteId(site_id)) throw error(400, 'Invalid site ID')
 
-  const session = await locals.getSession()
-  if (!session) {
-    // the user is not signed in
-    throw server_error(401, { message: 'Unauthorized' })
+  const { data: site } = await locals.supabase.from('sites').select('active_deployment').eq('id', site_id).maybeSingle()
+  const deployment = site?.active_deployment
+  const provider = deployment?.provider || (deployment?.repo?.html_url ? 'github' : 'gitlab')
+  const name = deployment?.repo?.full_name
+  if (!validDestination(provider, name)) throw error(404, 'Publishing destination not found')
+  const { data: credential } = await supabase_admin
+    .from('config').select('value').eq('id', provider + '_token').maybeSingle()
+  if (!credential?.value) throw error(422, 'Publishing account is disconnected')
+
+  try {
+    const [url, headers] = provider === 'github'
+      ? [`https://api.github.com/repos/${name}`, { Authorization: `Bearer ${credential.value}` }]
+      : [`https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}`, { 'PRIVATE-TOKEN': credential.value }]
+    await axios.delete(url, { headers, timeout: 15_000, maxRedirects: 0 })
+    return json({ success: true })
+  } catch {
+    throw error(502, 'The publishing provider could not delete the repository')
   }
-
-  const {site} = await request.json();
-  const repo_url = site.active_deployment.repo.url
-  const user_id = session.user.id
-
-  // verify user is collaborator on site or server member
-  const [ {data:collaborator}, {data:server_member} ] = await Promise.all([
-    supabase_admin.from('collaborators').select('*').match({ site: site.id, user: user_id }).single(),
-    supabase_admin.from('server_members').select('*').eq('user', user_id).single()
-  ])
-
-  if (collaborator || server_member) {
-    const {data:token} = await supabase_admin.from('config').select('value').single()
-
-    if (!token) {
-      return json({success: false, error: 'No token found' });
-    }
-
-    const success = await axios.delete(repo_url, {
-      headers: {
-        Authorization: `token ${token.value}`,
-        Accept: 'application/vnd.github.v3+json',
-      },
-    })
-    .catch(function (error) {
-      console.warn(`Github API error: ${error.message}`)
-      return null
-    })
-
-    return json({ success: true, error: null });
-  } else {
-    return json({ success: false, error: 'Unauthorized' });
-  }
-
 }

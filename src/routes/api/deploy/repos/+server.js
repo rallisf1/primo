@@ -10,6 +10,9 @@ export async function GET({ locals, url }) {
   }
 
   const provider = url.searchParams.get('provider')
+  if (provider !== 'github' && provider !== 'gitlab') throw server_error(400, 'Unknown provider')
+  const { data: admin } = await locals.supabase.rpc('is_server_admin')
+  if (!admin) throw server_error(403, 'Only server administrators can list repositories')
 
   const { data: token } = await supabase_admin
     .from('config')

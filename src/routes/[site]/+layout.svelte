@@ -1,93 +1,32 @@
 <script>
-	import _ from 'lodash'
 	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
-	import axios from 'axios'
 
 	export let data
 
 	const { supabase } = data
 
-	deploy_subscribe(async (untyped_payload, create_new) => {
-		// workaround because adding the type next to the argument throws a parsing error (?)
-		/** @type {import('@primocms/builder/src/lib/deploy.js').DeploymentPayload} */
-		const payload = untyped_payload
-
-		if (create_new) {
-			await deploy_to_server({
-				site_id: payload.site_id,
-				repo_name: payload.repo_name,
-				create_new: true,
-				message: 'Create site',
-				provider: payload.provider
-			})
+	deploy_subscribe(async (payload, create_new) => {
+		const downloading = payload.mode === 'zip'
+		const response = await fetch(downloading ? '/api/deploy/zip' : '/api/deploy', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Accept: downloading ? 'application/zip, application/json' : 'application/json' },
+			body: JSON.stringify({ ...payload, create_new })
+		})
+		if (!response.ok) {
+			const details = await response.json().catch(() => ({}))
+			throw new Error(details.message || 'The site build failed')
 		}
-
-		if (payload.provider === 'github') {
-			const chunks = chunk_payload(payload, 4500) // break payload up into chunks to avoid cloud function body limits
-			const blob_list = (await Promise.all(chunks.map(create_blob_list))).flat()
-			return await deploy_to_server({
-				...payload,
-				files: blob_list,
-				message: `Deploy site`
-			})
-
-			async function create_blob_list(chunk) {
-				const { data } = await axios.post('/api/deploy/blobs', chunk).catch((e) => {
-					console.error({ e })
-					return { data: null }
-				})
-				return data
-			}
-
-			function chunk_payload(payload, max_size) {
-				const chunks = []
-				payload.files.forEach((file) => {
-					const current_chunk = chunks[chunks.length - 1]
-					const current_chunk_size = current_chunk
-						? current_chunk.files.reduce((acc, payload) => acc + file.size, 0)
-						: 0
-					if (current_chunk && current_chunk_size + file.size < max_size) {
-						// current chunk below limit
-						current_chunk.files.push(file)
-					} else {
-						// create new chunk
-						chunks.push({
-							...payload,
-							files: [file]
-						})
-					}
-				})
-				return chunks
-			}
-		} else if (payload.provider === 'gitlab') {
-			return await deploy_to_server({
-				...payload,
-				files: payload.files.map((file) => ({
-					path: file.file,
-					content: file.data
-				})),
-				message: `Deploy site`
-			})
-		}
-
-		async function deploy_to_server(chunk) {
-			const {
-				data: { error, deployment }
-			} = await axios.post('/api/deploy', chunk).catch((e) => {
-				return { data: { error: e.message, deployment: null } }
-			})
-			if (error) {
-				console.log('Deployment error: ', error)
-				return null
-			} else {
-				return deployment
-			}
-		}
+		if (downloading) return response.blob()
+		return (await response.json()).deployment
 	})
 
 	database_subscribe(async ({ table, action, data, id, match, order }) => {
 		let res
-		if (action === 'save_block') {
+		if (table === 'config' && action === 'upsert') {
+			const { error } = await supabase.from(table).upsert(data)
+			if (error) throw new Error(error.message)
+			return
+		} else if (action === 'save_block') {
 			const { error } = await supabase.rpc('save_block', data)
 			if (error) throw new Error(error.message)
 			return
@@ -113,18 +52,18 @@
 					.from(table)
 					.select(data)
 					.match(match)
-					.order(...order)
+					.order(order[0], order[1])
 			} else {
 				res = await supabase.from(table).select(data).match(match)
 			}
 		}
-		if (res.error) {
+		if (res?.error) {
 			console.log('Database error: ', {
 				res,
 				query: { table, action, id, match, order }
 			})
 		}
-		return res.data
+		return res?.data
 	})
 
 	storage_subscribe(async ({ bucket, action, key, file, options }) => {

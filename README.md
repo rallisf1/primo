@@ -40,11 +40,17 @@ Primo is a modern approach to the monolithic CMS that builds on the traditional 
 [Read more in the Docs](https://docs.primocms.org)
 
 # How to self-host Primo
-Primo depends on several [freemium] third-party services for easy hosting, authentication, database and storage, etc. Running your own Primo server is as easy as forking the [**Primo repo**](<https://github.com/primocms/primo>) and deploying it on a static host like Vercel or Netlify, which should only take a few minutes.
+This fork runs Primo as a self-hosted Node 24 service. It uses Supabase for authentication, the database, and storage. Published sites are static files you can download or push to GitHub or GitLab.
+
+Check out matching `builder` and `primo` revisions in sibling directories. Run `npm ci` and `npm run package` in `builder`, then `npm ci` and `npm run build` in `primo`. Set the three variables in `.env.example` for the build. Run `node build` with `ORIGIN` set to the public Primo URL.
+
+For an existing database, back it up and apply the SQL files in `supabase/migrations` in filename order before starting the new service. For a fresh install, run the checked-in `primo_schema.sql`, which includes those changes.
+
+Publishing and ZIP export require Docker or Podman on the Primo host. Make the container runtime available to the Primo service account and pull `node:24-bookworm-slim` before starting. Set `PRIMO_BUILD_CONTAINER_RUNTIME=podman` to use Podman, or `PRIMO_BUILD_IMAGE` to select an already-installed Node image. Render containers receive page inputs over stdin, have no network access, and return rendered output over stdout. Primo fetches supported package dependencies from the npm CDN separately. Configure the Git destination as a server admin. Members with site access can then republish to the saved destination.
 
 Third-party services (all can be signed into with Github):
 
-- A modern web host like [**Vercel**](<https://vercel.com/>) or [**Netlify**](<https://netlify.com>) to host the Primo application & published sites (note that Cloudflare Pages is currently [unsupported](https://github.com/primocms/primo/issues/365) for hosting Primo, but you can still use it for your sites).
+- A Node host with a container runtime for Primo and a static host for your published sites.
 
 - A [**Supabase**](<https://supabase.com>) account to manage your server's authentication, database, and file storage.
 
@@ -61,7 +67,7 @@ Third-party services (all can be signed into with Github):
 
 3. Fork the [**Primo repository**](<https://github.com/primocms/primo>).
 
-4. Go to your web host and create a new project from your new repository, inputting your Supabase details (go to the API settings) as environment variables.
+4. Configure the Primo app with your Supabase details from the API settings.
 
     - PUBLIC\_SUPABASE\_URL
 

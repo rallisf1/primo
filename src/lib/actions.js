@@ -84,11 +84,12 @@ export const sites = {
         await supabase.storage.from('images').remove(imageFiles)
     }
     if (delete_repo) {
-      const repo_deleted = await axios.post('/api/deploy/delete', { site })
-      if (!repo_deleted) {
+      const { data } = await axios.post('/api/deploy/delete', { site_id: site.id }).catch(() => ({ data: null }))
+      if (!data?.success) {
         alert(
           `Could not delete repo. Ensure Personal Access Token has the 'delete_repo' permission`
         )
+        return
       }
     }
     const { error } = await supabase.rpc('delete_site_records', { site_id: site.id })
