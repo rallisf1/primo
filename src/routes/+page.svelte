@@ -57,6 +57,7 @@
     }
   }
 
+  /** @type {{ id: string | null, element: HTMLInputElement | null }} */
   let siteBeingEdited = { id: null, element: null }
   let filter = ''
 </script>
@@ -97,9 +98,9 @@
                 {#if getContext('DEBUGGING')}
                   <button
                     style="font-size:0.75rem;cursor:pointer;text-align:left"
-                    on:click={(e) => {
-                      navigator.clipboard.writeText(e.target.innerText)
-                      e.target.style.opacity = '0.5'
+                    on:click={({ currentTarget }) => {
+                      navigator.clipboard.writeText(currentTarget.innerText)
+                      currentTarget.style.opacity = '0.5'
                     }}
                   >
                     {site.id}
@@ -119,7 +120,7 @@
                       on:click={async () => {
                         siteBeingEdited = { id: site.id, element: null }
                         await tick()
-                        siteBeingEdited.element.focus()
+                        siteBeingEdited.element?.focus()
                       }}
                     >
                       <Icon

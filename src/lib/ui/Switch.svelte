@@ -12,7 +12,7 @@
 
 <div class="label-container">
   <label for={field.key}>
-    <span class="switch-label" for={field.key}>{field.label}</span>
+    <span class="switch-label">{field.label}</span>
     <div class="switch-container">
       <input
         type="checkbox"

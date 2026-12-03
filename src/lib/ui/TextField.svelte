@@ -3,6 +3,7 @@
   const dispatch = createEventDispatcher()
 
   export let value
+  /** @type {string | null} */
   export let label = null
   export let prefix = null
   export let variants = ''

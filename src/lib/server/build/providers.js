@@ -12,7 +12,15 @@ export function validDestination(provider, name) {
     && parts.every((part) => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..')
 }
 
-/** @param {{ provider: string, repoName: string, create?: boolean, token: string, files: { path: string, content: string }[], signal?: AbortSignal }} request */
+/**
+ * @typedef {{
+ *   get(url: string, options?: object): Promise<{ data: any, headers?: Record<string, string> }>,
+ *   post(url: string, body: object, options?: object): Promise<{ data: any }>,
+ *   patch(url: string, body: object, options?: object): Promise<unknown>,
+ * }} PublishingClient
+ * @param {{ provider: string, repoName: string, create?: boolean, token: string, files: { path: string, content: string }[], signal?: AbortSignal }} request
+ * @param {PublishingClient} client
+ */
 export async function publish({ provider, repoName, create = false, token, files, signal }, client = http) {
   return provider === 'github'
     ? publishGitHub({ repoName, create, token, files, signal }, client)
@@ -60,7 +68,7 @@ async function publishGitLab({ repoName, create, token, files, signal }, client)
       ...options, params: { ref: branch, recursive: true, per_page: 100, page },
     })
     for (const item of data) if (item.type === 'blob') existing.add(item.path)
-    page = headers['x-next-page']
+    page = headers?.['x-next-page']
   }
   const actions = files.map(({ path, content }) => ({
     action: existing.has(path) ? 'update' : 'create', file_path: path, content,

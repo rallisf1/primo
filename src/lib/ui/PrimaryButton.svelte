@@ -8,6 +8,7 @@
   /** @type {string | null} */
   export let id = null
   export let variants = ''
+  /** @type {'button' | 'submit' | 'reset' | 'input'} */
   export let type = 'button'
   export let disabled = false
   export let loading = false

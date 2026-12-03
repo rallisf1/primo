@@ -10,7 +10,7 @@ export async function load({ url, parent }) {
 
   if (!session && !signing_up && !joining_server) {
     const { data: existing_users } = await supabase_admin.from('users').select('*')
-    const initiated = existing_users?.length > 0
+    const initiated = (existing_users?.length ?? 0) > 0
     if (!initiated) {
       throw redirect(303, '?signup')
     }
@@ -25,6 +25,9 @@ export const actions = {
     const data = await request.formData()
     const email = data.get('email')
     const password = data.get('password')
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return { success: false, error: 'Enter an email and password.' }
+    }
 
     const { data: res, error } = await supabase.auth.signInWithPassword({ email, password })
 
@@ -58,7 +61,7 @@ export const actions = {
       .from('users')
       .select('count')
       .then(({ data }) => data?.[0]['count'])
-    if (count > 0) {
+    if ((count ?? 0) > 0) {
       return {
         success: false,
         error: 'Server already initialized. Sign in as the server owner to invite users.',

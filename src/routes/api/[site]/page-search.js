@@ -45,7 +45,7 @@ export default async function page_search(url, site_url) {
       })
     }
 
-    const pages = pages_data?.map((page) => ({
+    const pages = (Array.isArray(pages_data) ? pages_data : []).map((page) => ({
       _meta: {
         id: page.id,
         name: page.name,

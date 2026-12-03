@@ -11,7 +11,7 @@
 
 {#if tabs.length > 1}
   <div class="tabs" in:fade={{ duration: 200 }}>
-    <ul xyz="fade stagger">
+    <ul>
       {#each tabs as tab}
         <li class="xyz-in" class:is-active={activeTab === tab}>
           <button

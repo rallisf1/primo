@@ -48,20 +48,22 @@ test('generated markup hydrates an existing button and handles clicks', {
 }, async () => {
   const files = new Map((await bundle()).map(({ path, content }) => ['/' + path, content]))
   const server = createServer((request, response) => {
-    const path = request.url
+    const path = request.url || '/'
     response.writeHead(files.has(path) ? 200 : 404, {
       'Content-Type': path.endsWith('.js') ? 'text/javascript' : 'text/html;charset=UTF-8',
     })
     response.end(files.get(path))
   })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
   let browser
   try {
     browser = await chromium.launch({ executablePath: process.env.PRIMO_TEST_BROWSER })
     const page = await browser.newPage()
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.address().port}/fr/team/staff/index.html`)
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    await page.goto(`http://127.0.0.1:${address.port}/fr/team/staff/index.html`)
     await page.evaluate((path) => import(path), '/_symbols/counter.js')
     const button = page.getByRole('button', { name: 'Enregistré 0' })
     await button.click({ timeout: 5000 })
@@ -107,6 +109,7 @@ test('GitLab redeploy updates existing paths and creates missing ones', async ()
       assert.deepEqual(data.actions.map(({ action }) => action), ['update', 'create'])
       return { data: { id: 'commit' } }
     },
+    async patch() { throw new Error('GitLab should not patch its branch separately') },
   }
   const result = await publish({
     provider: 'gitlab', repoName: 'team/site', token: 'test-token',

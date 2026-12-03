@@ -23,7 +23,7 @@
       editors = await get_collaborators(site.id)
       email = ''
     } catch (error) {
-      alert(error.response?.data?.message || error.message)
+      alert(axios.isAxiosError(error) ? error.response?.data?.message || error.message : String(error))
     } finally {
       loading = false
     }
@@ -84,7 +84,7 @@
       <section>
         <h3 class="subheading">Invitations</h3>
         <ul>
-          {#each invitations.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) as { email, created_at }}
+          {#each invitations.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) as { email, created_at }}
             <li>
               <span class="letter">{email[0]}</span>
               <span class="email">{email}</span>
@@ -97,11 +97,13 @@
     <section>
       <h3 class="subheading">People with Access</h3>
       <ul>
-        <li>
-          <span class="letter">{owner.email[0]}</span>
-          <span class="email">{owner.email}</span>
-          <span class="role">Owner</span>
-        </li>
+        {#if owner?.email}
+          <li>
+            <span class="letter">{owner.email[0]}</span>
+            <span class="email">{owner.email}</span>
+            <span class="role">Owner</span>
+          </li>
+        {/if}
         {#each editors as { id, user: { email }, role } (id)}
           <li>
             <span class="letter">{email[0]}</span>

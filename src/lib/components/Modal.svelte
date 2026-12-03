@@ -1,6 +1,7 @@
 <script context="module">
   import { writable } from 'svelte/store'
 
+  /** @type {{ id: string | null, props: Record<string, unknown>, options: { disableClose: boolean } }} */
   const defaultValue = {
     id: null,
     props: {},

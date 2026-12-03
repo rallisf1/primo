@@ -67,21 +67,25 @@
 
 	let duplicatingSite = false
 	let primo_json_valid = true
-	function readJsonFile({ target }) {
+	function readJsonFile({ currentTarget }) {
+		const file = currentTarget?.files?.[0]
+		if (!file) return
 		loading = true
 		duplicatingSite = true
+		primo_json_valid = true
+		duplicated_site = null
 
-		var reader = new window.FileReader()
-		reader.onload = async function ({ target }) {
-			if (typeof target.result !== 'string') return
-
+		const reader = new FileReader()
+		reader.onload = async function () {
 			try {
-				const uploaded = JSON.parse(target.result)
+				if (typeof reader.result !== 'string') throw new Error('Could not read the file')
+				const uploaded = JSON.parse(reader.result)
 				const converted = validate_site_structure_v2(uploaded)
 				if (converted) {
 					duplicated_site = converted
 
 					const home_page = duplicated_site.pages.find((page) => page.url === 'index')
+					if (!home_page) throw new Error('The site has no home page')
 
 					const page = await buildStaticPage({
 						page: home_page,
@@ -97,13 +101,19 @@
 				} else {
 					primo_json_valid = false
 				}
-				loading = false
 			} catch (e) {
-				console.error({ e })
 				primo_json_valid = false
+				duplicated_site = null
+			} finally {
+				loading = false
 			}
 		}
-		reader.readAsText(target.files[0])
+		reader.onerror = () => {
+			loading = false
+			primo_json_valid = false
+			duplicated_site = null
+		}
+		reader.readAsText(file)
 	}
 </script>
 

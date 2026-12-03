@@ -22,8 +22,8 @@
       {value}
       {type}
       {placeholder}
-      on:input={({ target }) => {
-        value = target.value
+      on:input={({ currentTarget }) => {
+        value = currentTarget.value
         dispatch('input', value)
       }}
     />

@@ -42,37 +42,13 @@ export const sites = {
     await invalidate('app:data')
   },
   delete: async (site, { delete_repo, delete_files }) => {
-    const [{ data: pages }, { data: sections }, { data: symbols }] =
-      await Promise.all([
-        supabase
-          .from('pages')
-          .select('id, url, name, code, fields, content, site, parent')
-          .filter('site', 'eq', site.id),
-        supabase
-          .from('sections')
-          .select('id, content, page!inner(id, site), symbol, index')
-          .filter('page.site', 'eq', site.id),
-        supabase
-          .from('symbols')
-          .select('id, name, code, fields, content, site')
-          .filter('site', 'eq', site.id),
-      ])
+    const { data: snapshot, error: snapshotError } = await supabase.rpc('site_build_snapshot', { site_id: site.id })
+    if (snapshotError || !snapshot) throw new Error('Could not back up the saved site')
 
-    // Backup site
-    const backup_json = JSON.stringify({
-      site,
-      pages,
-      sections: sections.map((section) => ({
-        ...section,
-        page: section.page.id,
-      })),
-      symbols,
-      version: 2,
-    })
-
-    await supabase.storage
+    const { error: backupError } = await supabase.storage
       .from('sites')
-      .upload(`backups/${site.url}-${site.id}.json`, backup_json)
+      .upload(`backups/${site.url}-${site.id}.json`, JSON.stringify({ ...snapshot, version: 2 }), { upsert: true })
+    if (backupError) throw new Error(backupError.message)
 
     if (delete_files) {
       let siteFiles = await getFiles('sites', site.id)

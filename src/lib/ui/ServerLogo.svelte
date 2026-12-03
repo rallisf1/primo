@@ -14,7 +14,7 @@
         if (data) {
           var reader = new FileReader()
           reader.onload = function () {
-            image_url = reader.result
+            if (typeof reader.result === 'string') image_url = reader.result
           }
           reader.readAsDataURL(data)
         }

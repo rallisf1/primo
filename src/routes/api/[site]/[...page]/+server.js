@@ -134,30 +134,25 @@ export async function GET({ url, params }) {
 
 /**
  * Removes html or markdown from Markdown field content
- * @param {Array<import('$lib').Section> | import('$lib').Section} sections
+ * @param {unknown} sections
  * @param {string} format */
 function format_markdown_content(sections, format) {
   if (Array.isArray(sections)) {
     sections.forEach((item) => format_markdown_content(item, format))
   } else if (typeof sections === 'object' && sections !== null) {
-    Object.keys(sections).forEach((key) => {
+    Object.entries(sections).forEach(([, value]) => {
       if (
-        typeof sections[key] === 'object' &&
-        sections[key] !== null &&
-        sections.hasOwnProperty(key)
+        typeof value === 'object' &&
+        value !== null
       ) {
         if (
-          sections[key].hasOwnProperty('html') &&
-          sections[key].hasOwnProperty('markdown') &&
-          Object.keys(sections[key]).length === 2
+          'html' in value &&
+          'markdown' in value &&
+          Object.keys(value).length === 2
         ) {
-          if (format) {
-            delete sections[key]['markdown']
-          } else {
-            delete sections[key]['html']
-          }
+          Reflect.deleteProperty(value, format ? 'markdown' : 'html')
         } else {
-          format_markdown_content(sections[key], format)
+          format_markdown_content(value, format)
         }
       }
     })

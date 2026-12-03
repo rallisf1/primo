@@ -5,8 +5,9 @@
 
   const { supabase } = $page.data
 
-  /** @type {import('$lib').Site} */
-  export let site
+  /** @type {import('$lib').Site | null} */
+  export let site = null
+  /** @type {string | null} */
   export let preview = null
 
   if (!preview && site) {
@@ -19,7 +20,7 @@
         } else if (browser) {
           var reader = new FileReader()
           reader.onload = function () {
-            preview = reader.result
+            if (typeof reader.result === 'string') preview = reader.result
           }
           reader.readAsText(data)
         }

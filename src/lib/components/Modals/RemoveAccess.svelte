@@ -20,11 +20,11 @@
         grant_id: grantId,
         site_id: siteId,
       })
-      if (error) throw error
+      if (error) throw new Error(error.message)
       dispatch('removed', grantId)
       await invalidate('app:data')
     } catch (error) {
-      message = error.message
+      message = error instanceof Error ? error.message : String(error)
     } finally {
       removing = false
     }
