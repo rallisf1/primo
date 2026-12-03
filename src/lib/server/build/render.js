@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -21,6 +21,7 @@ const localPackages = new Map([
 ])
 const maxModuleBytes = 2 * 1024 * 1024
 const maxRenderBytes = 8 * 1024 * 1024
+const defaultImage = 'node:24-bookworm-slim'
 const renderer = `
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -44,10 +45,49 @@ export async function processStyle(css) {
   return css ? (await postcss([nested, autoprefixer]).process(css, { from: undefined })).css : ''
 }
 
-export function createRenderer(signal, execute = renderInContainer) {
+export class RendererUnavailable extends Error {}
+
+function runRuntime(runtime, args, signal, timeout, message) {
+  return new Promise((resolve, reject) => {
+    execFile(runtime, args, { signal, timeout, windowsHide: true }, (failure, _stdout, stderr) => {
+      if (signal?.aborted) reject(signal.reason)
+      else if (failure) {
+        const detail = stderr.trim().split(/\r?\n/, 1)[0] || failure.code
+        reject(new RendererUnavailable(detail ? `${message}: ${detail}` : message, { cause: failure }))
+      }
+      else resolve(undefined)
+    })
+  })
+}
+
+export async function checkRenderer(signal) {
+  const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker'
+  await runRuntime(runtime, ['info'], signal, 5000, `Could not reach the ${runtime} engine`)
+}
+
+async function prepareImage(runtime, image, signal) {
+  try {
+    await runRuntime(runtime, ['image', 'inspect', image], signal, 5000, `Could not find build image ${image}`)
+  } catch (failure) {
+    if (!(failure instanceof RendererUnavailable) || image !== defaultImage) throw failure
+    await checkRenderer(signal)
+    await runRuntime(runtime, ['pull', image], signal, 90_000, `Could not pull build image ${image}`)
+  }
+}
+
+export function createRenderer(signal, execute) {
   const cache = new Map()
   const compiled = new Map()
   let downloadedBytes = 0
+  if (!execute) {
+    const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker'
+    const image = process.env.PRIMO_BUILD_IMAGE || defaultImage
+    let ready
+    execute = async (jobs) => {
+      await (ready ??= prepareImage(runtime, image, signal))
+      return renderInContainer(runtime, image, jobs, signal)
+    }
+  }
 
   async function loadModule(address) {
     signal?.throwIfAborted()
@@ -103,7 +143,7 @@ export function createRenderer(signal, execute = renderInContainer) {
     const input = Array.isArray(component)
       ? await Promise.all(component.map(processCss))
       : await processCss(component)
-    const shape = ({ html, css, js, data }) => ({ html, css, js, data: Object.keys(data || {}).sort() })
+    const shape = ({ html, css, js, scope, data }) => ({ html, css, js, scope, data: Object.keys(data || {}).sort() })
     const key = JSON.stringify([buildStatic, hydrated, Array.isArray(input) ? input.map(shape) : shape(input)])
     if (!compiled.has(key)) {
       compiled.set(key, compileBlocks({ component: input, buildStatic, hydrated }, {
@@ -120,6 +160,7 @@ export function createRenderer(signal, execute = renderInContainer) {
     return { html: body, head, css: output.css, js: output.dom }
   }
 
+  render.style = processStyle
   render.batch = async (components) => {
     const results = []
     for (const { component, label } of components) {
@@ -136,10 +177,8 @@ export function createRenderer(signal, execute = renderInContainer) {
   return render
 }
 
-function renderInContainer(jobs, signal) {
+function renderInContainer(runtime, image, jobs, signal) {
   signal?.throwIfAborted()
-  const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker'
-  const image = process.env.PRIMO_BUILD_IMAGE || 'node:24-bookworm-slim'
   const id = 'primo-build-' + randomUUID()
   const bundleIds = new Map([...new Set(jobs.map(({ code }) => code))].map((code, index) => [code, index]))
   const input = JSON.stringify({
@@ -170,7 +209,7 @@ function renderInContainer(jobs, signal) {
       cleanup.on('error', () => {})
     }
 
-    child.on('error', (error) => { failure = new Error(`Could not start the build container: ${error.message}`) })
+    child.on('error', (error) => { failure = new RendererUnavailable(`Could not start the build container: ${error.message}`) })
     child.stdin.on('error', () => {})
     child.stdin.end(input)
     let stderr = ''
@@ -184,7 +223,11 @@ function renderInContainer(jobs, signal) {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
       if (failure || status !== 0) {
-        reject(failure || new Error(stderr.split('\n').filter((line) => /^(?:[\w]+Error:|docker:|Error:)/.test(line)).at(-1) || 'Block rendering failed'))
+        const detail = stderr.trim().split(/\r?\n/).find((line) => line.trim())
+        const unavailable = [125, 126, 127].includes(status ?? 0)
+          || /failed to connect|cannot connect|no such image|image not known/i.test(stderr)
+        const message = detail || `Block rendering failed (exit code ${status})`
+        reject(failure || (unavailable ? new RendererUnavailable(message) : new Error(message)))
         return
       }
       try {

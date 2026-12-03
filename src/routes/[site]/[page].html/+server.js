@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit'
 import supabase_admin from '$lib/supabase/admin'
 import { buildSnapshot } from '$lib/server/build/request.js'
-import { buildPage } from '$lib/server/build/site.js'
+import { buildPage } from '@primocms/builder/compiler'
 import { createRenderer } from '$lib/server/build/render.js'
 
 export async function GET({ params, request }) {

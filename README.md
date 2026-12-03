@@ -48,7 +48,9 @@ Set `ORIGIN` in `primo/.env` to the exact URL you open in your browser, such as 
 
 For an existing database, back it up and apply the SQL files in `supabase/migrations` in filename order before starting the new service. For a fresh install, run the checked-in `primo_schema.sql`, which includes those changes.
 
-Publishing and ZIP export require Docker or Podman on the Primo host. Make the container runtime available to the Primo service account and pull `node:24-bookworm-slim` before starting. Set `PRIMO_BUILD_CONTAINER_RUNTIME=podman` to use Podman, or `PRIMO_BUILD_IMAGE` to select an already-installed Node image. Render containers receive page inputs over stdin, have no network access, and return rendered output over stdout. Primo fetches supported package dependencies from the npm CDN separately. Configure the Git destination as a server admin. Members with site access can then republish to the saved destination.
+Git publishing requires a running Docker or Podman engine accessible to the Primo service account. Primo pulls its default `node:24-bookworm-slim` image when it is missing. You can also pull it before starting Primo. Set `PRIMO_BUILD_CONTAINER_RUNTIME=podman` to use Podman, or `PRIMO_BUILD_IMAGE` to select an already-installed Node image. Render containers receive page inputs over stdin, have no network access, and return rendered output over stdout. Primo fetches supported package dependencies from the npm CDN separately. Configure the Git destination as a server admin. Members with site access can then republish to the saved destination.
+
+ZIP export uses the same server renderer when available. If the container runtime cannot start a render, Primo sends an authorized snapshot of the saved site to your browser, which renders it and creates the ZIP. Keep the editor tab open until the download starts.
 
 Third-party services (all can be signed into with Github):
 

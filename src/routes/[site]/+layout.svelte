@@ -17,7 +17,16 @@
 			const details = await response.json().catch(() => ({}))
 			throw new Error(details.message || 'The site build failed')
 		}
-		if (downloading) return response.blob()
+		if (downloading) {
+			if (response.headers.get('Content-Type')?.startsWith('application/json')) {
+				const [{ snapshot }, { buildSiteZip }] = await Promise.all([
+					response.json(),
+					import('@primocms/builder/processors')
+				])
+				return buildSiteZip(snapshot, window.location.origin)
+			}
+			return response.blob()
+		}
 		return (await response.json()).deployment
 	})
 

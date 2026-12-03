@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:http'
 import { chromium } from '@playwright/test'
-import { compileBlocks } from '@primocms/builder/compiler'
-import { createRenderer } from '../src/lib/server/build/render.js'
-import { buildSite } from '../src/lib/server/build/site.js'
+import { buildSite, compileBlocks } from '@primocms/builder/compiler'
+import { checkRenderer, createRenderer, RendererUnavailable } from '../src/lib/server/build/render.js'
 import { publish } from '../src/lib/server/build/providers.js'
 
 const site = { id: 'site', url: 'fixture', name: 'Fixture', code: {}, content: {} }
@@ -23,7 +22,16 @@ const symbols = [{
   fields: [{ key: 'title', is_static: true, type: 'text' }],
   content: { en: { title: 'Saved' }, fr: { title: 'Enregistré' } },
 }]
-const sections = [{ id: 'first', page: 'staff', symbol: 'counter', index: 0, content: {} }]
+symbols.push({
+  ...symbols[0],
+  id: 'other',
+  code: { ...symbols[0].code, css: 'button { color: blue }' },
+})
+const sections = [
+  { id: 'first', page: 'staff', symbol: 'counter', index: 0, content: {} },
+  { id: 'second', page: 'staff', symbol: 'counter', index: 1, content: {} },
+  { id: 'third', page: 'staff', symbol: 'other', index: 2, content: {} },
+]
 
 // Evaluate only fixed fixtures. Production rendering always runs separately in a container.
 const render = createRenderer(undefined, (jobs) => Promise.all(jobs.map(async ({ code, props }) => {
@@ -32,6 +40,17 @@ const render = createRenderer(undefined, (jobs) => Promise.all(jobs.map(async ({
 })))
 let build
 const bundle = () => build ??= buildSite({ site, pages, sections, symbols }, 'https://primo.test', render)
+
+test('reports an unavailable container runtime as a ZIP fallback condition', async () => {
+  const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME
+  process.env.PRIMO_BUILD_CONTAINER_RUNTIME = 'primo-test-missing-container-runtime'
+  try {
+    await assert.rejects(checkRenderer(undefined), RendererUnavailable)
+  } finally {
+    if (runtime === undefined) delete process.env.PRIMO_BUILD_CONTAINER_RUNTIME
+    else process.env.PRIMO_BUILD_CONTAINER_RUNTIME = runtime
+  }
+})
 
 test('resolves extensionless dependencies from legacy Svelte packages', async () => {
   const entry = 'https://cdn.jsdelivr.net/npm/svelte-scrollto/src/index.js'
@@ -58,14 +77,29 @@ test('builds localized nested pages, bundles legacy block JS, and preserves v2 e
   const files = Object.fromEntries((await bundle()).map(({ path, content }) => [path, content]))
   assert.match(files['team/staff/index.html'], /Saved/)
   assert.match(files['fr/team/staff/index.html'], /Enregistré/)
-  assert.match(files['fr/team/staff/index.html'], /_symbols\/counter\.js/)
-  assert.match(files['fr/team/staff/index.html'], /button\.svelte-/)
+  const html = files['fr/team/staff/index.html']
+  assert.match(html, /_symbols\/counter\/first\.js/)
+  const classes = [...html.matchAll(/<button class="(svelte-[^"]+)"/g)].map(([, scope]) => scope)
+  assert.equal(classes.length, 3)
+  assert.equal(new Set(classes).size, 3)
+  assert.deepEqual(classes, [...files['team/staff/index.html'].matchAll(/<button class="(svelte-[^"]+)"/g)].map(([, scope]) => scope))
+  for (const [index, section] of sections.entries()) {
+    assert.ok(html.includes('button.' + classes[index]))
+    assert.ok(files[`_symbols/${section.symbol}/${section.id}.js`].includes(classes[index]))
+  }
   assert.ok(files['_symbols/counter.js'])
   assert.equal(JSON.parse(files['primo.json']).version, 2)
   assert.equal(JSON.parse(files['primo.json']).sections[0].site, 'site')
 })
 
-test('generated markup hydrates an existing button and handles clicks', {
+test('renders a localized site through the configured container engine', {
+  skip: !process.env.PRIMO_TEST_CONTAINER
+}, async () => {
+  const files = await buildSite({ site, pages, sections, symbols }, 'https://primo.test', createRenderer())
+  assert.deepEqual(files, await bundle())
+})
+
+test('scoped blocks retain their styles and behavior after hydration', {
   skip: !process.env.PRIMO_TEST_BROWSER
 }, async () => {
   const files = new Map((await bundle()).map(({ path, content }) => ['/' + path, content]))
@@ -86,10 +120,16 @@ test('generated markup hydrates an existing button and handles clicks', {
     const address = server.address()
     assert.ok(address && typeof address === 'object')
     await page.goto(`http://127.0.0.1:${address.port}/fr/team/staff/index.html`)
-    await page.evaluate((path) => import(path), '/_symbols/counter.js')
-    const button = page.getByRole('button', { name: 'Enregistré 0' })
+    for (const section of sections) {
+      await page.evaluate((path) => import(path), `/_symbols/${section.symbol}/${section.id}.js`)
+    }
+    const buttons = sections.map(({ id }) => page.locator(`#section-${id} button`))
+    const [button] = buttons
+    const colors = await Promise.all(buttons.map((target) => target.evaluate((element) => getComputedStyle(element).color)))
+    assert.deepEqual(colors, ['rgb(255, 0, 0)', 'rgb(255, 0, 0)', 'rgb(0, 0, 255)'])
     await button.click({ timeout: 5000 })
     assert.equal(await page.getByRole('button', { name: 'Enregistré 1' }).count(), 1)
+    assert.equal(await page.getByRole('button', { name: 'Enregistré 0' }).count(), 2)
     assert.equal(await page.locator('#section-first button').count(), 1)
     assert.deepEqual(errors, [])
   } finally {
@@ -143,7 +183,7 @@ test('GitLab redeploy updates existing paths and creates missing ones', async ()
 test('a failed stored block reports the affected page, locale, and block', async () => {
   const invalid = { ...symbols[0], code: { html: '{#if}', js: '', css: '' } }
   await assert.rejects(
-    buildSite({ site, pages, sections, symbols: [invalid] }, 'https://primo.test', render),
+    buildSite({ site, pages, sections, symbols: [invalid, symbols[1]] }, 'https://primo.test', render),
     /Page "staff" \(en\): Block "Counter"/
   )
 })

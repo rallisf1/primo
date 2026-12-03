@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit'
 import { randomUUID } from 'node:crypto'
 import { createRenderer } from './render.js'
-import { buildSite } from './site.js'
+import { buildSite } from '@primocms/builder/compiler'
 
 export async function buildSnapshot(client, siteId) {
   const { data, error: failure } = await client.rpc('site_build_snapshot', { site_id: siteId })
@@ -10,14 +10,14 @@ export async function buildSnapshot(client, siteId) {
   return data
 }
 
-export async function buildForRequest(client, siteId, origin, signal) {
+export async function buildForRequest(client, siteId, origin, signal, savedSnapshot = undefined) {
   const buildId = randomUUID()
   const started = Date.now()
   const deadline = AbortSignal.timeout(120_000)
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline
   let success = false
   try {
-    const snapshot = await buildSnapshot(client, siteId)
+    const snapshot = savedSnapshot ?? await buildSnapshot(client, siteId)
     const files = await buildSite(snapshot, origin, createRenderer(active))
     success = true
     return { files, site: snapshot.site }
