@@ -63,9 +63,9 @@ Third-party services (all can be signed into with Github):
 
 1. Ensure you have an account with all the services listed above.
 
-2. Create a new Supabase project, go to the SQL editor, add a new query and provision your project by copying the [**schema**](<https://raw.githubusercontent.com/mateomorris/primo/master/primo_schema.sql>) and pasting it into the editor.
+2. Create a Supabase project and run this fork's [database schema](./primo_schema.sql) in its SQL editor.
 
-3. Fork the [**Primo repository**](<https://github.com/primocms/primo>).
+3. Check out the matching Primo and builder revisions in sibling directories.
 
 4. Configure the Primo app with your Supabase details from the API settings.
 
@@ -78,7 +78,7 @@ Third-party services (all can be signed into with Github):
 ![Environment Variables](https://dbfnrqvkgwkjkzqgnfrd.supabase.co/storage/v1/object/public/images/Screenshot%202023-05-06%20at%206.45.43%20PM.png)
 
 
-5. Publish the project and navigate to the Primo authentication screen.
+5. Package the builder, build Primo, and start the Node service. Open the public Primo URL to finish setup.
 
 6. The user account you create will be the server owner. You can manage all your server's data from the Supabase project dashboard.
 
