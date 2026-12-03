@@ -49,7 +49,12 @@
   }
 
   async function rename_site(id, name) {
-    await actions.sites.update(id, { name })
+    try {
+      await actions.sites.update(id, { name })
+    } catch (error) {
+      alert(error instanceof Error ? error.message : String(error))
+      await invalidate('app:data')
+    }
   }
 
   let siteBeingEdited = { id: null, element: null }

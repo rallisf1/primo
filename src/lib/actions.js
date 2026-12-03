@@ -37,7 +37,9 @@ export const sites = {
     await supabase.from('sections').insert(sections)
   },
   update: async (id, props) => {
-    await supabase.from('sites').update(props).eq('id', id)
+    const { error } = await supabase.from('sites').update(props).eq('id', id).select('id').single()
+    if (error) throw new Error(error.message)
+    await invalidate('app:data')
   },
   delete: async (site, { delete_repo, delete_files }) => {
     const [{ data: pages }, { data: sections }, { data: symbols }] =
