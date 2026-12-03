@@ -1,28 +1,39 @@
-import '$lib/supabase'
 import supabase_admin from '$lib/supabase/admin'
-import { createSupabaseServerClient } from '@supabase/auth-helpers-sveltekit'
+import { createServerClient } from '@supabase/ssr'
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLIC_KEY } from '$env/static/public'
 
 /** @type {import('@sveltejs/kit').Handle} */
 export async function handle({ resolve, event }) {
-  event.locals.supabase = createSupabaseServerClient({
-    supabaseUrl: PUBLIC_SUPABASE_URL,
-    supabaseKey: PUBLIC_SUPABASE_PUBLIC_KEY,
-    event,
+  const cache_headers = new Headers()
+  event.locals.supabase = createServerClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLIC_KEY, {
+    global: { fetch: event.fetch },
+    cookies: {
+      getAll: () => event.cookies.getAll(),
+      setAll(cookies, headers = {}) {
+        for (const { name, value, options } of cookies) event.cookies.set(name, value, { ...options, path: '/' })
+        for (const [name, value] of Object.entries(headers)) cache_headers.set(name, value)
+      },
+    },
   })
 
-  event.locals.getSession = async () => {
+  let session_request
+  event.locals.getSession = () => session_request ??= verified_session()
+
+  async function verified_session() {
     const {
       data: { session },
     } = await event.locals.supabase.auth.getSession()
-    return session
-  }  
+    if (!session) return null
+    const { data: { user }, error } = await event.locals.supabase.auth.getUser()
+    return error || !user ? null : { ...session, user }
+  }
 
   const response = await resolve(event, {
     filterSerializedResponseHeaders(name) {
       return name === 'content-range'
     },
   })
+  for (const [name, value] of cache_headers) response.headers.set(name, value)
 
   const is_preview = event.url.searchParams.has('preview')
   if (is_preview) {

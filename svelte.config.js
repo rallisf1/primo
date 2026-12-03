@@ -1,4 +1,4 @@
-import adapter from "svelte-adapter-bun";
+import adapter from '@sveltejs/adapter-node';
 import preprocess from 'svelte-preprocess';
 
 /** @type {import('@sveltejs/kit').Config} */
@@ -9,16 +9,13 @@ const config = {
     postcss: true
 	}),
 	kit: {
-		adapter: adapter(),
-		csrf: {
-			checkOrigin: false
-		}
+		adapter: adapter()
 	},
 	vitePlugin: {
 		inspector: false
 	},
 	onwarn: (warning, handler) => {
-		if(warning.filename.includes('svelte-json-tree')) {return}
+		if(warning.filename?.includes('svelte-json-tree')) {return}
 		handler(warning);
 	}
 };

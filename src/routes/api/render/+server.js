@@ -1,26 +1,16 @@
-import { json } from '@sveltejs/kit'
-import { html_server } from '../../../compiler/cloud-workers/server-compiler.js'
-import postcss from '../../../compiler/cloud-workers/server-postcss.js'
+import { error, json } from '@sveltejs/kit'
+import { createRenderer } from '$lib/server/build/render.js'
 
-export const POST = async (event) => {
-  const { id, code, content } = await event.request.json()
-
-  const css = await postcss(code.css || '')
-
-  let res = {}
+export async function POST({ request, locals }) {
+  if (!await locals.getSession()) throw error(401, 'Sign in to render a block')
+  const { code, content } = await request.json()
+  if (!code || typeof code.html !== 'string') throw error(400, 'Invalid block source')
+  const render = createRenderer(AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]))
   try {
-    res = await html_server({
-      component: {
-        id,
-        data: content.en,
-        html: code.html,
-        css: css,
-        js: code.js,
-      },
-    })
-  } catch (e) {
-    console.log(e.message)
+    return json(await render({ html: code.html, css: code.css, js: code.js, data: content?.en || {} }, {
+      hydrated: Boolean(code.js),
+    }))
+  } catch (failure) {
+    throw error(422, failure instanceof Error ? failure.message : String(failure))
   }
-
-  return json(res)
 }

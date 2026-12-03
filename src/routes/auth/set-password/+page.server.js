@@ -6,6 +6,7 @@ export const actions = {
   default: async ({ request, locals: { supabase } }) => {
     const form_data = await request.formData()
     const password = form_data.get('password')
+    if (typeof password !== 'string' || !password) return { success: false, error: 'Enter a password.' }
 
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return { success: false, error: 'Open your invitation link to finish signing up.' }

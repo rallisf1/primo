@@ -1,26 +1,9 @@
 import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vitest/config';
 
-/** @type {import('vite').UserConfig} */
-const config = {
-	plugins: [
-    sveltekit(),
-    // ClassMangler({
-    //   // dev: true
-    // }),
-    // workaround for a bug in vite-plugin-ssr
-    {
-      name: 'remove-manifest',
-      configResolved(c) {
-        const manifestPlugin = c.worker.plugins.findIndex((p) => p.name === 'vite:manifest');
-        c.worker.plugins.splice(manifestPlugin, 1);
-        const ssrManifestPlugin = c.worker.plugins.findIndex(
-          (p) => p.name === 'vite:ssr-manifest'
-        );
-        c.plugins.splice(ssrManifestPlugin, 1);
-      },
-      apply: 'build', // or 'serve'
-    }
-  ],
+const config = defineConfig({
+  plugins: [sveltekit()],
+  worker: { format: 'es' },
   build: {
     sourcemap: true
   },
@@ -42,6 +25,6 @@ const config = {
   define: {
     '__SERVER_VERSION__': JSON.stringify(process.env.npm_package_version),
   }
-};
+});
 
 export default config;

@@ -7,18 +7,11 @@
 	import { registerProcessors } from '@primocms/builder'
 	import Modal from '$lib/components/Modal.svelte'
 	import { invalidate } from '$app/navigation'
-	import supabase_client from '$lib/supabase'
 
 	export let data
 
 	let { supabase, session } = data
 	$: ({ supabase, session } = data)
-
-	$: session &&
-		supabase_client.auth.setSession({
-			access_token: session.access_token,
-			refresh_token: session.refresh_token
-		})
 
 	onMount(() => {
 		if (!supabase) return
@@ -33,7 +26,7 @@
 	})
 
 	if (browser) {
-		import('../compiler/processors.js').then(({ html, css }) => {
+		import('@primocms/builder/processors').then(({ html, css }) => {
 			registerProcessors({ html, css })
 		})
 		setContext('track', () => {})

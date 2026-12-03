@@ -1,5 +1,6 @@
 <script>
   import { page } from '$app/stores'
+  import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
   import ServerLogo from '$lib/ui/ServerLogo.svelte'
 
@@ -8,9 +9,29 @@
   let email = $page.url.searchParams.get('email') || ''
   let password = ''
   let password_again = ''
-  $: disabled = !password || !password_again || password !== password_again
+  let ready = Boolean($page.data.session)
+  let invite_error = ''
+  $: disabled = !ready || !password || !password_again || password !== password_again
 
-  $: error = form?.error
+  $: error = invite_error || form?.error
+
+  onMount(async () => {
+    const url = new URL(window.location.href)
+    const token = new URLSearchParams(url.hash.slice(1))
+    const access_token = token.get('access_token')
+    const refresh_token = token.get('refresh_token')
+    const supabase = $page.data.supabase
+    const { data: { session }, error } = access_token && refresh_token
+      ? await supabase.auth.setSession({ access_token, refresh_token })
+      : await supabase.auth.getSession()
+    if (access_token) {
+      url.hash = ''
+      window.history.replaceState(window.history.state, '', url.href)
+    }
+    ready = Boolean(session)
+    email = session?.user?.email || email
+    invite_error = error?.message || (ready ? '' : 'Open your invitation link to finish signing up.')
+  })
 </script>
 
 <main in:fade class="primo-reset">

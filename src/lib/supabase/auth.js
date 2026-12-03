@@ -14,7 +14,7 @@ export async function signIn({ email, password }) {
 }
 
 export async function resetPassword(email) {
-	return supabase.auth.api.resetPasswordForEmail(email);
+	return supabase.auth.resetPasswordForEmail(email);
 }
 
 export const auth = supabase.auth;

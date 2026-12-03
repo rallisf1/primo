@@ -1,5 +1,7 @@
 import { PUBLIC_SUPABASE_PUBLIC_KEY, PUBLIC_SUPABASE_URL } from '$env/static/public'
-import { createSupabaseLoadClient } from '@supabase/auth-helpers-sveltekit'
+import { createClient } from '@supabase/supabase-js'
+import { browser } from '$app/environment'
+import browser_client from '$lib/supabase'
 import { redirect } from '@sveltejs/kit'
 
 /** @type {import('@sveltejs/kit').Load} */
@@ -7,15 +9,11 @@ export async function load(event) {
   event.depends('supabase:auth')
   event.depends('app:data')
 
-  const supabase = createSupabaseLoadClient({
-    supabaseUrl: PUBLIC_SUPABASE_URL,
-    supabaseKey: PUBLIC_SUPABASE_PUBLIC_KEY,
-    event: { fetch },
-    serverSession: event?.data?.session,
+  const session = browser ? (await browser_client.auth.getSession()).data.session : event.data?.session
+  const supabase = browser ? browser_client : createClient(PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLIC_KEY, {
+    global: { fetch: event.fetch },
+    accessToken: async () => session?.access_token ?? null,
   })
-  const {
-    data: { session },
-  } = await supabase.auth.getSession()
 
   if (!session && !event.url.pathname.startsWith('/auth')) {
     throw redirect(303, '/auth')
@@ -73,4 +71,5 @@ export async function load(event) {
       sites: user_sites,
     }
   }
+  return { supabase, session }
 }
