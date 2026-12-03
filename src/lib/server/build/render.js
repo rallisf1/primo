@@ -70,7 +70,9 @@ export function createRenderer(signal, execute = renderInContainer) {
         redirect: 'error',
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline
       })
-      if (!response.ok || !response.body) throw new Error(`Could not load ${url.pathname}`)
+      if (!response.ok || !response.body) {
+        throw Object.assign(new Error(`Could not load ${url.pathname}`), { status: response.status })
+      }
       const chunks = []
       let size = 0
       const reader = response.body.getReader()

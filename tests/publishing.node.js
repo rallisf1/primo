@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:http'
 import { chromium } from '@playwright/test'
+import { compileBlocks } from '@primocms/builder/compiler'
 import { createRenderer } from '../src/lib/server/build/render.js'
 import { buildSite } from '../src/lib/server/build/site.js'
 import { publish } from '../src/lib/server/build/providers.js'
@@ -31,6 +32,27 @@ const render = createRenderer(undefined, (jobs) => Promise.all(jobs.map(async ({
 })))
 let build
 const bundle = () => build ??= buildSite({ site, pages, sections, symbols }, 'https://primo.test', render)
+
+test('resolves extensionless dependencies from legacy Svelte packages', async () => {
+  const entry = 'https://cdn.jsdelivr.net/npm/svelte-scrollto/src/index.js'
+  const helper = new URL('./helper.js', entry).href
+  const attempts = []
+  await compileBlocks({ component: { data: {} }, buildStatic: false }, {
+    allowRemoteUrls: false,
+    async loadModule(url) {
+      attempts.push(url)
+      if (url === helper) return 'export const offset = 0'
+      throw Object.assign(new Error('Missing fixture module'), { status: 404 })
+    },
+    async rollup({ plugins }) {
+      const compiler = plugins.find(({ name }) => name === 'primo-blocks')
+      assert.equal(await compiler.resolveId('./helper', entry), helper)
+      assert.match(await compiler.load(helper), /offset/)
+      return { generate: async () => ({ output: [{ code: '' }] }), close: async () => {} }
+    },
+  })
+  assert.equal(attempts.filter((url) => url === helper).length, 1)
+})
 
 test('builds localized nested pages, bundles legacy block JS, and preserves v2 export data', async () => {
   const files = Object.fromEntries((await bundle()).map(({ path, content }) => [path, content]))

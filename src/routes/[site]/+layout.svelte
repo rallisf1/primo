@@ -1,5 +1,6 @@
 <script>
 	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
+	import EditorRealtime from '$lib/components/EditorRealtime.svelte'
 
 	export let data
 
@@ -77,6 +78,10 @@
 		}
 	})
 </script>
+
+{#key data.site.id}
+	<EditorRealtime {supabase} siteId={data.site.id} pageId={data.page.id} email={data.session?.user.email} />
+{/key}
 
 <Primo
 	role={data.site_role}
