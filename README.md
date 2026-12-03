@@ -42,7 +42,9 @@ Primo is a modern approach to the monolithic CMS that builds on the traditional 
 # How to self-host Primo
 This fork runs Primo as a self-hosted Node 24 service. It uses Supabase for authentication, the database, and storage. Published sites are static files you can download or push to GitHub or GitLab.
 
-Check out matching `builder` and `primo` revisions in sibling directories. Run `npm ci` and `npm run package` in `builder`, then `npm ci` and `npm run build` in `primo`. Set the three variables in `.env.example` for the build. Run `node build` with `ORIGIN` set to the public Primo URL.
+Check out matching `builder` and `primo` revisions in sibling directories. Run `npm ci` and `npm run package` in `builder`. In `primo`, set the Supabase variables from `.env.example` before running `npm ci` and `npm run build`. Rebuild after changing those variables.
+
+Set `ORIGIN` in `primo/.env` to the exact URL you open in your browser, such as `http://localhost:3000` for local use. Run `npm start` from `primo` to load that file at runtime. From the parent directory, use `node --env-file=primo/.env primo/build/index.js`. Plain `node primo/build/index.js` requires the runtime variables to be set in the shell.
 
 For an existing database, back it up and apply the SQL files in `supabase/migrations` in filename order before starting the new service. For a fresh install, run the checked-in `primo_schema.sql`, which includes those changes.
 
