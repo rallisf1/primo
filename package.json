@@ -61,5 +61,9 @@
   "type": "module",
   "engines": {
     "node": ">=24"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "svelte-preprocess": true
   }
 }
