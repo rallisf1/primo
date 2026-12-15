@@ -1,8 +1,7 @@
 <script>
   import Icon from '@iconify/svelte'
   import { createEventDispatcher } from 'svelte'
-  import _ from 'lodash-es'
-  import axios from 'axios'
+  import { fetchJSON } from '$lib/fetch-json'
   import ThemeThumbnail from '$lib/components/ThemeThumbnail.svelte'
   import { validate_site_structure_v2 } from '@primocms/builder'
 
@@ -10,24 +9,25 @@
 
   let themes = []
   let themesUnavailable = false
-  axios
-    .get(
-      'https://primosites.vercel.app/api/primo-landing-page/themes?sections=ff5c3e56-690b-4220-abe9-9f02a74e1599',
-    )
-    .then(({ data }) => {
+  fetchJSON('https://primosites.vercel.app/api/primo-landing-page/themes?sections=ff5c3e56-690b-4220-abe9-9f02a74e1599')
+    .then((data) => {
       const [section] = data.sections
       themes = section.templates.filter((template) => template.price === '0' && template.available)
     })
     .catch(() => { themesUnavailable = true })
 
   let selectedTheme = null
+  let themeImportFailed = false
   async function selectTheme(theme) {
-    const { data } = await axios.get(
-      `https://raw.githubusercontent.com/${theme.repo}/main/primo.json`,
-    )
-    const validated = validate_site_structure_v2(data)
-    selectedTheme = theme.name
-    dispatch('select', validated)
+    themeImportFailed = false
+    try {
+      const data = await fetchJSON(`https://raw.githubusercontent.com/${theme.repo}/main/primo.json`)
+      const validated = validate_site_structure_v2(data)
+      selectedTheme = theme.name
+      dispatch('select', validated)
+    } catch {
+      themeImportFailed = true
+    }
   }
 
   let active_theme_page = 0
@@ -54,6 +54,9 @@
 </header>
 {#if themesUnavailable}
   <p>Could not load themes. You can still import a Primo JSON file.</p>
+{/if}
+{#if themeImportFailed}
+  <p role="alert">Could not import the theme. You can still import a Primo JSON file.</p>
 {/if}
 <div class="themes">
   {#each active_themes as theme (theme.name)}

@@ -1,6 +1,5 @@
 <script>
   import { browser } from '$app/environment'
-  import { find as _find } from 'lodash-es'
   import { page } from '$app/stores'
 
   const { supabase } = $page.data

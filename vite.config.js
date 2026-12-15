@@ -1,19 +1,17 @@
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite';
 
 const config = defineConfig({
   plugins: [sveltekit()],
   worker: { format: 'es' },
+  // Rollup loads its WASM beside the module, so it must keep its original URL in dev.
+  optimizeDeps: { exclude: ['@rollup/browser'] },
   build: {
     sourcemap: true
   },
-	test: {
-		include: ['src/**/*.{test,spec}.{js,ts}']
-	},
 	server: {
     fs: {
-      // throws an error without this when importing Fira font
-      allow: ['..', 'node_modules/@fontsource/fira-code']
+      allow: ['..']
     },
     // port: 5174,
     // headers: {

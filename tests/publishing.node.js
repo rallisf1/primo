@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:http'
-import { chromium } from '@playwright/test'
+import { chromium } from 'playwright'
 import { buildSite, compileBlocks } from '@primocms/builder/compiler'
 import { checkRenderer, createRenderer, RendererUnavailable } from '../src/lib/server/build/render.js'
 import { publish } from '../src/lib/server/build/providers.js'
+import { ProviderHTTPError, requestProvider } from '../src/lib/server/build/provider-request.js'
 
 const site = { id: 'site', url: 'fixture', name: 'Fixture', code: {}, content: {} }
 const pages = [
@@ -161,9 +162,18 @@ test('GitHub creates from server-built contents and updates the default branch l
 test('GitLab redeploy updates existing paths and creates missing ones', async () => {
   const client = {
     async get(url) {
-      return url.endsWith('/tree')
-        ? { data: [{ type: 'blob', path: 'index.html' }], headers: {} }
-        : { data: { id: 1, path_with_namespace: 'team/site', default_branch: 'published' } }
+      if (!(url instanceof URL)) {
+        return { data: { id: 1, path_with_namespace: 'team/site', default_branch: 'published' } }
+      }
+      assert.match(url.pathname, /repository\/tree$/)
+      assert.equal(url.searchParams.get('ref'), 'published')
+      assert.equal(url.searchParams.get('recursive'), 'true')
+      assert.equal(url.searchParams.get('per_page'), '100')
+      if (url.searchParams.get('page') === '1') {
+        return { data: [], headers: new Headers({ 'X-Next-Page': '2' }) }
+      }
+      assert.equal(url.searchParams.get('page'), '2')
+      return { data: [{ type: 'blob', path: 'index.html' }], headers: new Headers() }
     },
     async post(url, data) {
       assert.match(url, /repository\/commits$/)
@@ -178,6 +188,25 @@ test('GitLab redeploy updates existing paths and creates missing ones', async ()
     files: [{ path: 'index.html', content: 'first' }, { path: 'primo.json', content: 'second' }],
   }, client)
   assert.equal(result.deploy_id, 'commit')
+})
+
+test('provider requests reject redirects, propagate cancellation, and accept empty deletes', async () => {
+  const upstream = new AbortController()
+  const url = 'https://api.github.com/repos/owner/site'
+  await assert.rejects(requestProvider(url, {
+    method: 'DELETE', headers: { Authorization: 'Bearer fixture' }, signal: upstream.signal,
+  }, async (input, options) => {
+    assert.equal(input, url)
+    assert.equal(options?.method, 'DELETE')
+    assert.equal(options?.redirect, 'manual')
+    assert.equal(new Headers(options?.headers).get('authorization'), 'Bearer fixture')
+    assert.equal(options?.signal?.aborted, false)
+    upstream.abort()
+    assert.equal(options?.signal?.aborted, true)
+    return Response.redirect('https://other.example')
+  }), (error) => error instanceof ProviderHTTPError && error.status === 302)
+  const deleted = await requestProvider(url, { method: 'DELETE' }, async () => new Response(null, { status: 204 }))
+  assert.equal(deleted.body, null)
 })
 
 test('a failed stored block reports the affected page, locale, and block', async () => {

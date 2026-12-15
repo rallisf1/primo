@@ -1,8 +1,15 @@
-import axios from 'axios'
+import { readProviderJSON, requestProvider } from './provider-request.js'
 
 const github = 'https://api.github.com'
 const gitlab = 'https://gitlab.com/api/v4'
-const http = axios.create({ timeout: 15_000, maxRedirects: 0 })
+const http = {
+  get: readProviderJSON,
+  post: (url, body, options) => readProviderJSON(url, { ...options, method: 'POST', body }),
+  async patch(url, body, options) {
+    const response = await requestProvider(url, { ...options, method: 'PATCH', body })
+    await response.body?.cancel().catch(() => {})
+  },
+}
 const message = 'Deploy site'
 
 export function validDestination(provider, name) {
@@ -14,7 +21,7 @@ export function validDestination(provider, name) {
 
 /**
  * @typedef {{
- *   get(url: string, options?: object): Promise<{ data: any, headers?: Record<string, string> }>,
+ *   get(url: string | URL, options?: object): Promise<{ data: any, headers?: Headers }>,
  *   post(url: string, body: object, options?: object): Promise<{ data: any }>,
  *   patch(url: string, body: object, options?: object): Promise<unknown>,
  * }} PublishingClient
@@ -64,11 +71,11 @@ async function publishGitLab({ repoName, create, token, files, signal }, client)
   const existing = new Set()
   let page = '1'
   while (page) {
-    const { data, headers } = await client.get(repository + '/tree', {
-      ...options, params: { ref: branch, recursive: true, per_page: 100, page },
-    })
+    const tree = new URL(repository + '/tree')
+    tree.search = new URLSearchParams({ ref: branch, recursive: 'true', per_page: '100', page }).toString()
+    const { data, headers } = await client.get(tree, options)
     for (const item of data) if (item.type === 'blob') existing.add(item.path)
-    page = headers?.['x-next-page']
+    page = headers?.get('x-next-page') || ''
   }
   const actions = files.map(({ path, content }) => ({
     action: existing.has(path) ? 'update' : 'create', file_path: path, content,

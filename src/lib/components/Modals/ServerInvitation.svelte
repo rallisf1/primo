@@ -1,7 +1,7 @@
 <script>
-  import axios from 'axios'
+  import { postJSON } from '$lib/fetch-json'
   import Icon from '@iconify/svelte'
-  import * as timeago from 'timeago.js'
+  import { formatRelativeTime } from '@primocms/builder'
   import { page } from '$app/stores'
   import RemoveAccess from './RemoveAccess.svelte'
 
@@ -14,13 +14,13 @@
   async function invite_editor() {
     loading = true
     try {
-      const { data } = await axios.post('/api/invitations', { email, role, server_invitation: true })
+      const data = await postJSON('/api/invitations', { email, role, server_invitation: true })
       if (!data.success) throw new Error(data.error)
       invitations = await get_invitations()
       editors = await get_collaborators()
       email = ''
     } catch (error) {
-      alert(axios.isAxiosError(error) ? error.response?.data?.message || error.message : String(error))
+      alert(error instanceof Error ? error.message : String(error))
     } finally {
       loading = false
     }
@@ -102,7 +102,7 @@
             <li>
               <span class="letter">{email[0]}</span>
               <span class="email">{email}</span>
-              <span>Sent {timeago.format(created_at)}</span>
+              <span>Sent {formatRelativeTime(created_at)}</span>
             </li>
           {/each}
         </ul>

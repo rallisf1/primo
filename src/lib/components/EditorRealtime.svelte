@@ -1,8 +1,7 @@
 <script>
   import { invalidate } from '$app/navigation'
-  import { locked_blocks, realtime_subscribe } from '@primocms/builder'
+  import { createUUID, locked_blocks, realtime_subscribe } from '@primocms/builder'
   import { onMount } from 'svelte'
-  import { createUniqueID } from '$lib/utils'
 
   /** @type {import('@supabase/supabase-js').SupabaseClient} */
   export let supabase
@@ -10,7 +9,7 @@
   export let pageId
   export let email
 
-  const presenceKey = createUniqueID()
+  const presenceKey = createUUID()
   let mounted = false
   let changes
   let subscription = 0

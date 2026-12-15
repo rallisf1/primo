@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import supabase_admin from '$lib/supabase/admin'
 import { buildForRequest, validSiteId } from '$lib/server/build/request.js'
 import { publish, validDestination } from '$lib/server/build/providers.js'
-import axios from 'axios'
+import { ProviderHTTPError } from '$lib/server/build/provider-request.js'
 
 export async function POST({ request, locals, url }) {
   if (!await locals.getSession()) throw error(401, 'Sign in to publish')
@@ -49,7 +49,7 @@ export async function POST({ request, locals, url }) {
     try {
       deployment = await publish({ provider, repoName: repo_name, create: create_new, token: credential.value, files, signal })
     } catch (failure) {
-      const status = axios.isAxiosError(failure) ? failure.response?.status : undefined
+      const status = failure instanceof ProviderHTTPError ? failure.status : undefined
       throw error(502, status ? `Publishing provider returned HTTP ${status}` : 'Could not reach the publishing provider')
     }
     const { error: saveError } = await supabase_admin

@@ -1,5 +1,4 @@
 <script>
-	import _ from 'lodash-es'
 	import { fade } from 'svelte/transition'
 	import Icon from '@iconify/svelte'
 	import { clickOutside } from '$lib/utils'

@@ -1,6 +1,6 @@
 import supabase from '$lib/supabase'
 import { getFiles } from '$lib/supabase/storage'
-import axios from 'axios'
+import { postJSON } from '$lib/fetch-json'
 import { invalidate } from '$app/navigation'
 
 export const sites = {
@@ -60,7 +60,7 @@ export const sites = {
         await supabase.storage.from('images').remove(imageFiles)
     }
     if (delete_repo) {
-      const { data } = await axios.post('/api/deploy/delete', { site_id: site.id }).catch(() => ({ data: null }))
+      const data = await postJSON('/api/deploy/delete', { site_id: site.id }).catch(() => null)
       if (!data?.success) {
         alert(
           `Could not delete repo. Ensure Personal Access Token has the 'delete_repo' permission`
