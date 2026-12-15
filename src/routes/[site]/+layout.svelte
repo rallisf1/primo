@@ -13,16 +13,26 @@
 			headers: { 'Content-Type': 'application/json', Accept: downloading ? 'application/zip, application/json' : 'application/json' },
 			body: JSON.stringify({ ...payload, create_new })
 		})
+		const buildId = response.headers.get('x-primo-build-id')
 		if (!response.ok) {
 			const details = await response.json().catch(() => ({}))
+			console.error('Primo server deployment failed', {
+				buildId, siteId: payload.site_id, mode: downloading ? 'zip' : 'publish', status: response.status
+			})
 			throw new Error(details.message || 'The site build failed')
 		}
 		if (downloading) {
 			if (response.headers.get('Content-Type')?.startsWith('application/json')) {
-				const [{ snapshot }, { buildSiteZip }] = await Promise.all([
-					response.json(),
-					import('@primocms/builder/processors')
-				])
+				const { snapshot, fallback } = await response.json()
+				const context = {
+					buildId: fallback?.buildId || buildId,
+					siteId: payload.site_id,
+					stage: fallback?.stage,
+					code: fallback?.code,
+					reason: fallback?.reason || 'The server renderer was unavailable.'
+				}
+				console.warn('Primo ZIP export falling back to browser compilation', context)
+				const { buildSiteZip } = await import('@primocms/builder/processors')
 				return buildSiteZip(snapshot, window.location.origin)
 			}
 			return response.blob()

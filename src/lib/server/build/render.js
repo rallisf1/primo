@@ -45,34 +45,101 @@ export async function processStyle(css) {
   return css ? (await postcss([nested, autoprefixer]).process(css, { from: undefined })).css : ''
 }
 
-export class RendererUnavailable extends Error {}
+export class RendererFailure extends Error {
+  /** @param {{stage: string, code: string, exitCode?: number | null, signal?: string | null, cause?: unknown}} details */
+  constructor(message, details) {
+    super(message, { cause: details.cause })
+    const { stage, code, exitCode, signal } = details
+    this.name = new.target.name
+    this.stage = stage
+    this.code = code
+    this.exitCode = exitCode
+    this.signal = signal
+  }
+}
 
-function runRuntime(runtime, args, signal, timeout, message) {
+export class RendererUnavailable extends RendererFailure {}
+
+function rendererSettings() {
+  return {
+    runtime: process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker',
+    image: process.env.PRIMO_BUILD_IMAGE || defaultImage,
+  }
+}
+
+/** @type {[RegExp, string, string][]} */
+const runtimeErrors = [
+  [/unauthorized|authentication required|pull access denied/i, 'REGISTRY_ACCESS_DENIED', 'The image registry denied access'],
+  [/permission denied|access denied|operation not permitted/i, 'RUNTIME_PERMISSION_DENIED', 'The Primo service account was denied access'],
+  [/failed to connect|cannot connect|connection refused|is the docker daemon running|error during connect/i, 'ENGINE_UNREACHABLE', 'The container engine could not be reached'],
+  [/no such (image|object)|image not known|image .*not found|unable to find image/i, 'IMAGE_NOT_FOUND', 'The build image is missing from the container engine'],
+  [/executable file .*not found|exec.*no such file/i, 'IMAGE_ENTRYPOINT_NOT_FOUND', 'Node could not be started in the build image'],
+  [/no such host|network is unreachable|i\/o timeout|tls|certificate/i, 'REGISTRY_CONNECTION_FAILED', 'The runtime reported a network or TLS error'],
+]
+
+/** @param {{code?: unknown, killed?: boolean, exitCode?: number | null, signal?: string | null, cause?: unknown}} details */
+function runtimeFailure(stage, message, stderr, details) {
+  const { code, killed, exitCode, signal, cause } = details
+  // CLI stderr can contain host details and output supplied by authored blocks.
+  let summary
+  let reason = typeof code === 'string' ? code : 'RUNTIME_COMMAND_FAILED'
+  if (killed) {
+    reason = 'RUNTIME_TIMEOUT'
+    summary = 'The runtime command timed out'
+  } else if (code === 'ENOENT') {
+    reason = 'RUNTIME_NOT_FOUND'
+    summary = 'The configured container runtime executable was not found'
+  } else if (code === 'EACCES') {
+    reason = 'RUNTIME_PERMISSION_DENIED'
+    summary = 'The Primo service account was denied access'
+  } else {
+    const match = runtimeErrors.find(([pattern]) => pattern.test(stderr))
+    if (match) [, reason, summary] = match
+  }
+  return new RendererUnavailable(summary ? `${message}. ${summary}.` : message, {
+    stage, code: reason, exitCode, signal, cause,
+  })
+}
+
+function runRuntime(runtime, args, signal, timeout, stage, message) {
+  signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     execFile(runtime, args, { signal, timeout, windowsHide: true }, (failure, _stdout, stderr) => {
       if (signal?.aborted) reject(signal.reason)
       else if (failure) {
-        const detail = stderr.trim().split(/\r?\n/, 1)[0] || failure.code
-        reject(new RendererUnavailable(detail ? `${message}: ${detail}` : message, { cause: failure }))
-      }
-      else resolve(undefined)
+        const { code, killed, signal } = failure
+        const exitCode = typeof code === 'number' ? code : undefined
+        reject(runtimeFailure(stage, message, stderr, { code, killed, exitCode, signal, cause: failure }))
+      } else resolve(undefined)
     })
   })
 }
 
-export async function checkRenderer(signal) {
-  const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker'
-  await runRuntime(runtime, ['info'], signal, 5000, `Could not reach the ${runtime} engine`)
+export async function checkRenderer(signal, runtime = rendererSettings().runtime) {
+  await runRuntime(runtime, ['info'], signal, 5000, 'engine-check', 'Could not query the container engine')
 }
 
-async function prepareImage(runtime, image, signal) {
+/** @param {(stage: string, details?: object) => void} [onStage] */
+async function prepareImage(runtime, image, signal, onStage) {
   try {
-    await runRuntime(runtime, ['image', 'inspect', image], signal, 5000, `Could not find build image ${image}`)
+    onStage?.('image-inspect')
+    await runRuntime(runtime, ['image', 'inspect', image], signal, 5000, 'image-inspect', 'Could not inspect the build image')
   } catch (failure) {
-    if (!(failure instanceof RendererUnavailable) || image !== defaultImage) throw failure
-    await checkRenderer(signal)
-    await runRuntime(runtime, ['pull', image], signal, 90_000, `Could not pull build image ${image}`)
+    if (!(failure instanceof RendererUnavailable) || image !== defaultImage
+      || !['IMAGE_NOT_FOUND', 'RUNTIME_COMMAND_FAILED'].includes(failure.code)) throw failure
+    if (!onStage) await checkRenderer(signal, runtime)
+    onStage?.('image-pull', { reason: failure.code })
+    await runRuntime(runtime, ['pull', image], signal, 90_000, 'image-pull', 'Could not pull the default build image')
   }
+}
+
+/** @param {AbortSignal} signal @param {(stage: string, details?: object) => void} onStage */
+export async function prepareRenderer(signal, onStage) {
+  const { runtime, image } = rendererSettings()
+  onStage('engine-check', { runtime, image })
+  await checkRenderer(signal, runtime)
+  await prepareImage(runtime, image, signal, onStage)
+  return createRenderer(signal, (jobs) => renderInContainer(runtime, image, jobs, signal))
 }
 
 export function createRenderer(signal, execute) {
@@ -80,8 +147,7 @@ export function createRenderer(signal, execute) {
   const compiled = new Map()
   let downloadedBytes = 0
   if (!execute) {
-    const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME || 'docker'
-    const image = process.env.PRIMO_BUILD_IMAGE || defaultImage
+    const { runtime, image } = rendererSettings()
     let ready
     execute = async (jobs) => {
       await (ready ??= prepareImage(runtime, image, signal))
@@ -197,29 +263,37 @@ function renderInContainer(runtime, image, jobs, signal) {
     const output = []
     let bytes = 0
     let failure
-    const timer = setTimeout(() => stop('Block rendering timed out'), 15_000)
-    const abort = () => stop('Site build was canceled')
+    const timer = setTimeout(() => stop(new RendererFailure('Block rendering timed out', {
+      stage: 'container-render', code: 'RENDER_TIMEOUT',
+    })), 15_000)
+    const abort = () => stop(signal.reason)
     signal?.addEventListener('abort', abort, { once: true })
 
-    function stop(message) {
+    function stop(reason) {
       if (failure) return
-      failure = new Error(message)
+      failure = reason
       child.kill()
       const cleanup = spawn(runtime, ['rm', '-f', id], { windowsHide: true, stdio: 'ignore' })
       cleanup.on('error', () => {})
     }
 
-    child.on('error', (error) => { failure = new RendererUnavailable(`Could not start the build container: ${error.message}`) })
+    child.on('error', (error) => {
+      failure ??= runtimeFailure('container-start', 'Could not start the build container', '', {
+        code: 'code' in error ? error.code : undefined, cause: error,
+      })
+    })
     child.stdin.on('error', () => {})
     child.stdin.end(input)
     let stderr = ''
     child.stderr.on('data', (chunk) => { if (stderr.length < 4000) stderr += chunk.toString().slice(0, 4000) })
     child.stdout.on('data', (chunk) => {
       bytes += chunk.length
-      if (bytes > maxRenderBytes) stop('Block exceeded the render output limit')
+      if (bytes > maxRenderBytes) stop(new RendererFailure('Block exceeded the render output limit', {
+        stage: 'container-render', code: 'RENDER_OUTPUT_LIMIT',
+      }))
       else output.push(chunk)
     })
-    child.on('close', (status) => {
+    child.on('close', (status, exitSignal) => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
       if (failure || status !== 0) {
@@ -227,7 +301,13 @@ function renderInContainer(runtime, image, jobs, signal) {
         const unavailable = [125, 126, 127].includes(status ?? 0)
           || /failed to connect|cannot connect|no such image|image not known/i.test(stderr)
         const message = detail || `Block rendering failed (exit code ${status})`
-        reject(failure || (unavailable ? new RendererUnavailable(message) : new Error(message)))
+        reject(failure || (unavailable
+          ? runtimeFailure('container-start', 'Could not start the build container', stderr, {
+            exitCode: status, signal: exitSignal,
+          })
+          : new RendererFailure(message, {
+            stage: 'container-render', code: 'RENDER_EXIT', exitCode: status, signal: exitSignal,
+          })))
         return
       }
       try {
@@ -239,7 +319,9 @@ function renderInContainer(runtime, image, jobs, signal) {
           typeof head !== 'string' || typeof body !== 'string')) throw new Error()
         resolve(result)
       } catch {
-        reject(new Error('Build container produced invalid output'))
+        reject(new RendererFailure('Build container produced invalid output', {
+          stage: 'container-render', code: 'INVALID_RENDER_OUTPUT',
+        }))
       }
     })
   })

@@ -52,6 +52,8 @@ Git publishing requires a running Docker or Podman engine accessible to the Prim
 
 ZIP export uses the same server renderer when available. If the container runtime cannot start a render, Primo sends an authorized snapshot of the saved site to your browser, which renders it and creates the ZIP. Keep the editor tab open until the download starts.
 
+Primo logs the engine check, image check, build, and export or publish stages to the server console with a shared build ID. If a ZIP falls back to browser compilation, the browser console warning includes the same ID and the reason.
+
 Third-party services (all can be signed into with Github):
 
 - A Node host with a container runtime for Primo and a static host for your published sites.

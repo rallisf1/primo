@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:http'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { buildSite, compileBlocks } from '@primocms/builder/compiler'
 import { checkRenderer, createRenderer, RendererUnavailable } from '../src/lib/server/build/render.js'
 import { publish } from '../src/lib/server/build/providers.js'
+import { buildForRequest, deploymentLog, rendererFallback } from '../src/lib/server/build/request.js'
 import { ProviderHTTPError, requestProvider } from '../src/lib/server/build/provider-request.js'
 
 const site = { id: 'site', url: 'fixture', name: 'Fixture', code: {}, content: {} }
@@ -46,11 +50,61 @@ test('reports an unavailable container runtime as a ZIP fallback condition', asy
   const runtime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME
   process.env.PRIMO_BUILD_CONTAINER_RUNTIME = 'primo-test-missing-container-runtime'
   try {
-    await assert.rejects(checkRenderer(undefined), RendererUnavailable)
+    await assert.rejects(checkRenderer(undefined), (failure) => {
+      assert.ok(failure instanceof RendererUnavailable)
+      assert.equal(failure.stage, 'engine-check')
+      assert.equal(failure.code, 'RUNTIME_NOT_FOUND')
+      return true
+    })
   } finally {
     if (runtime === undefined) delete process.env.PRIMO_BUILD_CONTAINER_RUNTIME
     else process.env.PRIMO_BUILD_CONTAINER_RUNTIME = runtime
   }
+})
+
+test('preflights the engine and image once and correlates deployment stages and fallback reasons', {
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'primo-deploy-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const runtime = join(dir, 'renderer.cjs')
+  await writeFile(runtime, "#!/usr/bin/env node\nconst fs = require('node:fs')\nconst [action] = process.argv.slice(2)\nfs.appendFileSync(process.argv[1] + '.calls', action + '\\n')\nif (action === 'image') {\n  console.error('Error: No such image in fixture registry')\n  process.exitCode = 1\n} else if (action === 'run') {\n  const { jobs } = JSON.parse(fs.readFileSync(0, 'utf8'))\n  console.log(JSON.stringify(jobs.map(() => ({ head: '', body: '<p>Rendered</p>' }))))\n}\n", { mode: 0o700 })
+  const originalRuntime = process.env.PRIMO_BUILD_CONTAINER_RUNTIME
+  const originalImage = process.env.PRIMO_BUILD_IMAGE
+  t.after(() => {
+    if (originalRuntime === undefined) delete process.env.PRIMO_BUILD_CONTAINER_RUNTIME
+    else process.env.PRIMO_BUILD_CONTAINER_RUNTIME = originalRuntime
+    if (originalImage === undefined) delete process.env.PRIMO_BUILD_IMAGE
+    else process.env.PRIMO_BUILD_IMAGE = originalImage
+  })
+  process.env.PRIMO_BUILD_CONTAINER_RUNTIME = runtime
+  delete process.env.PRIMO_BUILD_IMAGE
+
+  const info = t.mock.method(console, 'info', () => {})
+  const warn = t.mock.method(console, 'warn', () => {})
+  const diagnostics = deploymentLog(site.id, 'zip')
+  const snapshot = { site, pages: [pages[0]], sections: [], symbols: [] }
+  const { files } = await buildForRequest(undefined, site.id, 'https://primo.test', undefined, diagnostics, snapshot)
+  assert.ok(files.some(({ content }) => content.includes('<p>Rendered</p>')))
+  assert.deepEqual((await readFile(runtime + '.calls', 'utf8')).trim().split('\n'), ['info', 'image', 'pull', 'run', 'run'])
+  assert.deepEqual(info.mock.calls.map(({ arguments: [, event] }) => event.stage), [
+    'engine-check', 'image-inspect', 'image-pull', 'compile-site',
+  ])
+  assert.ok(info.mock.calls.every(({ arguments: [, event] }) => event.buildId === diagnostics.buildId))
+
+  process.env.PRIMO_BUILD_IMAGE = 'custom-node:missing'
+  await assert.rejects(buildForRequest(undefined, site.id, 'https://primo.test', undefined, diagnostics, snapshot), (failure) => {
+    const fallback = rendererFallback(new Error('Page wrapper', { cause: failure }))
+    assert.ok(fallback)
+    assert.equal(fallback.stage, 'image-inspect')
+    assert.equal(fallback.code, 'IMAGE_NOT_FOUND')
+    assert.ok(!fallback.message.includes('fixture registry'))
+    diagnostics.fallback(fallback)
+    return true
+  })
+  const [, warning] = warn.mock.calls[0].arguments
+  assert.equal(warning.buildId, diagnostics.buildId)
+  assert.equal(warning.code, 'IMAGE_NOT_FOUND')
 })
 
 test('resolves extensionless dependencies from legacy Svelte packages', async () => {
