@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { dirname } from 'node:path'
 import { rollup } from 'rollup'
 import { VERSION } from 'svelte/compiler'
-import { compileBlocks, componentProps, npmOrigin } from '@primocms/builder/compiler'
+import { cacheStyles, compileBlocks, componentProps, npmOrigin } from '@primocms/builder/compiler'
 export { buildPage, buildSite } from '@primocms/builder/compiler'
 import postcss from 'postcss'
 import nested from 'postcss-nested'
@@ -154,6 +154,7 @@ export async function prepareRenderer(signal, onStage) {
 export function createRenderer(signal, execute) {
   const cache = new Map()
   const compiled = new Map()
+  const style = cacheStyles(processStyle)
   let downloadedBytes = 0
   if (!execute) {
     const { runtime, image } = rendererSettings()
@@ -223,7 +224,7 @@ export function createRenderer(signal, execute) {
 
   async function compileForRender(component, { buildStatic = true, hydrated = false } = {}) {
     signal?.throwIfAborted()
-    const processCss = async (block) => ({ ...block, css: await processStyle(block.css) })
+    const processCss = async (block) => ({ ...block, css: await style(block.css) })
     const input = Array.isArray(component)
       ? await Promise.all(component.map(processCss))
       : await processCss(component)
@@ -244,7 +245,7 @@ export function createRenderer(signal, execute) {
     return { html: body, head, css: output.css, js: output.dom }
   }
 
-  render.style = processStyle
+  render.style = style
   render.batch = async (components) => {
     const results = []
     for (const { component, label } of components) {

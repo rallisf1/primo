@@ -22,7 +22,7 @@ export async function load(event) {
     const { sites, user } = await Promise.all([
       supabase
         .from('sites')
-        .select('id, name, url, active_deployment, updated_at, collaborators (*)')
+        .select('id, name, url, active_deployment, updated_at, collaborators (user)')
         .order('updated_at', { ascending: false })
         .order('id', { ascending: true }),
       supabase

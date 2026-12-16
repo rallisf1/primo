@@ -1991,3 +1991,8 @@ BEGIN
   PERFORM pgmq.delete('primo_publish', queue_message);
   RETURN recorded;
 END $$;
+
+
+-- 202612020009_index_editor_lookups.sql
+CREATE INDEX sections_by_page ON public.sections (page);
+CREATE INDEX symbols_by_site ON public.symbols (site);

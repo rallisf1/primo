@@ -161,13 +161,18 @@ async function removeJobArtifacts(id) {
   }
 }
 
-export async function discardCompletedZip(job) {
-  if (job.kind !== 'zip' || job.state !== 'completed') throw error(409, 'Only completed ZIPs can be discarded')
-  if (!await removeJobArtifacts(job.id)) throw error(502, 'Could not discard the ZIP file')
-  const { error: progressError } = await admin.from('primo_deployment_progress').delete().eq('id', job.id)
+export async function dismissZip(notice) {
+  const { id, site_id, requester_id, state, updated_at } = notice
+  if (state !== 'completed' && state !== 'failed') throw error(409, 'Wait for the ZIP build to finish')
+  if (!await removeJobArtifacts(id)) throw error(502, 'Could not remove the ZIP build files')
+  const { error: jobError } = await jobs().delete().eq('id', id)
+  if (jobError) throw error(502, 'Could not remove the ZIP build job')
+  // The panel shows one notice per mode. Older terminal notices are superseded by this one.
+  const { error: progressError } = await admin.from('primo_deployment_progress').delete()
+    .eq('site_id', site_id).eq('requester_id', requester_id).eq('kind', 'zip')
+    .in('state', ['completed', 'failed'])
+    .or(`updated_at.lt.${updated_at},and(updated_at.eq.${updated_at},id.lte.${id})`)
   if (progressError) throw error(502, 'Could not dismiss the ZIP notification')
-  const { error: jobError } = await jobs().delete().eq('id', job.id)
-  if (jobError) throw error(502, 'Could not remove the discarded ZIP job')
 }
 
 async function cleanupJobs() {
