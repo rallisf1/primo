@@ -2,7 +2,7 @@ import { error, isHttpError, json } from '@sveltejs/kit'
 import supabase_admin from '$lib/supabase/admin'
 import { enqueueBuild, queuedRendering } from '$lib/server/build/queued.js'
 import { buildForRequest, buildSnapshot, deploymentLog, validSiteId } from '$lib/server/build/request.js'
-import { publish, validDestination } from '$lib/server/build/providers.js'
+import { publish, resolvePublishingDestination, validDestination } from '$lib/server/build/providers.js'
 import { ProviderHTTPError } from '$lib/server/build/provider-request.js'
 
 export async function POST({ request, locals, url, setHeaders }) {
@@ -37,37 +37,44 @@ export async function POST({ request, locals, url, setHeaders }) {
       return json({ jobId: buildId }, { status: 202 })
     }
 
-    diagnostics.start('reserve-publish')
-    const { data: acquired, error: lockError } = await supabase_admin.rpc('acquire_site_publish', {
-      site: site_id, build: buildId,
-    })
-    if (lockError) throw error(500, 'Could not reserve this site for publishing')
-    if (!acquired) throw error(409, 'This site is already publishing')
-    locked = true
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)])
 
     diagnostics.start('load-provider-credential', { provider })
     const { data: credential } = await supabase_admin
       .from('config').select('value').eq('id', provider + '_token').maybeSingle()
     if (!credential?.value) throw error(422, 'Connect the publishing account first')
+    diagnostics.start('reserve-publish', { provider })
+    operation = 'upload'
+    const destination = await resolvePublishingDestination(provider, repo_name, create_new, credential.value, signal)
+    operation = ''
+    const { data: acquired, error: lockError } = await supabase_admin.rpc('acquire_repository_operation', {
+      site: site_id, build: buildId, target_destination: `${provider}:${destination}`,
+    })
+    if (lockError) throw error(500, 'Could not reserve this site for publishing')
+    if (!acquired) throw error(409, 'This site or repository is already in use')
+    locked = true
     operation = 'build'
     const { files } = await buildForRequest(locals.supabase, site_id, url.origin, signal, diagnostics)
     operation = ''
     diagnostics.start('recheck-publish-access')
     const { data: allowed } = await locals.supabase.rpc('can_access_site', { site_id })
     if (!allowed) throw error(403, 'Site access was removed during the build')
-    if (changesDestination) {
+    const { data: latest } = await locals.supabase.from('sites').select('active_deployment').eq('id', site_id).maybeSingle()
+    const latestDeployment = latest?.active_deployment
+    const latestProvider = latestDeployment?.provider || (latestDeployment?.repo?.html_url ? 'github' : 'gitlab')
+    if (changesDestination || latestProvider !== provider || latestDeployment?.repo?.full_name !== destination) {
       const { data: stillAdmin } = await locals.supabase.rpc('is_server_admin')
       if (!stillAdmin) throw error(403, 'Administrator access was removed during the build')
     }
     diagnostics.start('publish-repository', { provider, files: files.length })
     operation = 'upload'
-    const deployment = await publish({ provider, repoName: repo_name, create: create_new, token: credential.value, files, signal })
+    const deployment = await publish({ provider, repoName: destination, create: create_new, token: credential.value, files, signal })
     operation = ''
     diagnostics.start('save-deployment')
-    const { error: saveError } = await supabase_admin
-      .from('sites').update({ active_deployment: deployment }).eq('id', site_id).select('id').single()
-    if (saveError) throw error(500, 'The site was published, but the deployment record could not be saved')
+    const { data: saved, error: saveError } = await supabase_admin.rpc('save_repository_result', {
+      site: site_id, build: buildId, deployment,
+    })
+    if (saveError || !saved) throw error(500, 'The site was published, but the deployment record could not be saved')
     diagnostics.complete({ provider, files: files.length })
     return json({ deployment })
   } catch (failure) {

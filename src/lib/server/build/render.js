@@ -39,7 +39,7 @@ const renderer = `
   const result = [];
   for (const { bundleId, props, label } of jobs) {
     try {
-      const bundle = await import('data:text/javascript;base64,' + Buffer.from(bundles[bundleId]).toString('base64'));
+      const bundle = await import('data:text/javascript;base64,' + Buffer.from(bundles[bundleId]).toString('base64') + '#' + result.length);
       const { head, body } = await bundle.renderBlock(props);
       result.push({ head, body });
     } catch (error) {

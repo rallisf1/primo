@@ -31,9 +31,10 @@
       id: 'CREATE_SITE',
       props: {
         onSuccess: async (site, preview) => {
-          await actions.sites.create(site, preview)
-          invalidate('app:data')
+          const previewError = await actions.sites.create(site, preview)
+          await invalidate('app:data')
           hide()
+          if (previewError) alert('The site was created, but the thumbnail could not be uploaded.')
         },
       },
     })
@@ -141,7 +142,7 @@
             </li>
           {/if}
         {/each}
-        {#if data.user?.server_member}
+        {#if data.user?.server_member && (data.user.admin || data.user.role === 'DEV')}
           <li>
             <button class="create-site" on:click={createSite}>
               {#if loading}

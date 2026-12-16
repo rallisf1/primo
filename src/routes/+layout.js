@@ -32,7 +32,8 @@ export async function load(event) {
         .single(),
     ]).then(([{ data: sites }, { data: user }]) => {
       if (!user) return { sites: [], user: null }
-      const [server_member] = user.server_members
+      // A unique user grant makes the embedded server membership a to-one relationship.
+      const server_member = Array.isArray(user.server_members) ? user.server_members[0] : user.server_members
       const [collaborator] = user.collaborators
 
       const user_final = server_member

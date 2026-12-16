@@ -12,10 +12,18 @@
   let delete_files = false
   let delete_repo = false
 
+  let failure = ''
   async function deleteSite() {
     finishing = true
-    await sites.delete(site, { delete_repo, delete_files })
-    hide()
+    failure = ''
+    try {
+      await sites.delete(site, { delete_repo, delete_files })
+      hide()
+    } catch (error) {
+      failure = error.message
+    } finally {
+      finishing = false
+    }
   }
 </script>
 
@@ -49,6 +57,7 @@
           />
         </div>
       {/if}
+      {#if failure}<p role="alert">{failure}</p>{/if}
       <div class="submit">
         <PrimaryButton
           type="submit"

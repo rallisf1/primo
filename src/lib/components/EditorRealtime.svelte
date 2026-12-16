@@ -8,6 +8,8 @@
   export let siteId
   export let pageId
   export let email
+  export let recordIds
+  let refreshTimer
 
   const presenceKey = createUUID()
   let mounted = false
@@ -20,7 +22,16 @@
     })
     let activeBlock = null
     let connected = false
-    const track = () => presence.track({ active_block: activeBlock, user: { email } })
+    let pending = Promise.resolve()
+    const track = () => {
+      const block = activeBlock
+      pending = pending.then(async () => {
+        if (connected && block === activeBlock) {
+          await presence.track({ active_block: block, user: { email } })
+        }
+      }).catch(console.error)
+      return pending
+    }
 
     presence
       .on('presence', { event: 'sync' }, () => {
@@ -46,6 +57,8 @@
     mounted = true
 
     return () => {
+      connected = false
+      clearTimeout(refreshTimer)
       unsubscribe()
       $locked_blocks = []
       void supabase.removeChannel(presence)
@@ -53,15 +66,35 @@
     }
   })
 
-  $: if (mounted) watchSections(pageId)
+  $: if (mounted) watchChanges(siteId, pageId)
 
-  function watchSections(id) {
+  function refresh() {
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined
+      void invalidate('app:data').catch(console.error)
+    }, 75)
+  }
+
+  function watchChanges(site, page) {
     if (changes) void supabase.removeChannel(changes)
-    changes = supabase
-      .channel(`section-changes:${presenceKey}:${++subscription}`)
-      .on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'sections', filter: `page=eq.${id}`,
-      }, () => { void invalidate('app:data') })
-      .subscribe()
+    const channel = supabase.channel(`editor-changes:${presenceKey}:${++subscription}`)
+    changes = channel
+    const tables = [['sections', 'page', page], ['pages', 'site', site],
+      ['symbols', 'site', site], ['sites', 'id', site]]
+    for (const [table, column, value] of tables) {
+      for (const event of ['INSERT', 'UPDATE']) {
+        channel.on('postgres_changes', {
+          event, schema: 'public', table, filter: `${column}=eq.${value}`,
+        }, refresh)
+      }
+      // Delete events only include the primary key. Ignore records outside this editor.
+      channel.on('postgres_changes', { event: 'DELETE', schema: 'public', table }, ({ old }) => {
+        if (table === 'sites' ? old.id === site : recordIds[table]?.includes(old.id)) refresh()
+      })
+    }
+    channel.subscribe((status) => {
+      if (changes === channel && status === 'SUBSCRIBED') refresh()
+    })
   }
 </script>

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readPublishFiles } from './archive.js'
 import admin from '$lib/supabase/admin'
 import { artifactBucket, renderLimits } from './limits.js'
-import { publish } from './providers.js'
+import { publish, resolvePublishingDestination } from './providers.js'
 import { ProviderHTTPError } from './provider-request.js'
 
 export const queuedRendering = () => process.env.PRIMO_QUEUED_RENDERING === '1'
@@ -34,7 +34,8 @@ export async function enqueueBuild({ id, site, requester, kind, input, options =
     // A disconnected RPC may have committed the job. The cleanup worker removes abandoned input.
     if (failure && typeof failure === 'object' && 'code' in failure && failure.code === '23505') {
       await bucket.remove([path])
-      throw error(409, 'This site is already publishing')
+      throw error(kind === 'publish' ? 409 : 429, kind === 'publish'
+        ? 'This site is already publishing' : 'A preview is already running')
     }
     throw error(502, 'Could not queue the site build')
   }
@@ -123,16 +124,19 @@ async function publishArtifact(job) {
       await finish(null, 'PROVIDER_DISCONNECTED', 'Connect the publishing account first')
       return
     }
-    const state = await rpc('primo_start_publish', { job_id: job.id, token: job.attempt })
+    const destination = await resolvePublishingDestination(provider, repo_name, create_new, credential.value, signal)
+    const state = await rpc('primo_start_publish', {
+      job_id: job.id, token: job.attempt, target_destination: `${provider}:${destination}`,
+    })
     if (state !== 'ok') {
       if (state !== 'stale') await finish(null, 'PUBLISH_NOT_ALLOWED',
-        state === 'busy' ? 'This site is already publishing' : 'Publishing access or destination permissions changed')
+        state === 'busy' ? 'This site or repository is already in use' : 'Publishing access or destination permissions changed')
       return
     }
     started = true
     phase = 'upload'
     console.info('Primo queued publish started', { ...context, provider, files: files.length })
-    deployment = await publish({ provider, repoName: repo_name, create: create_new, token: credential.value, files, signal })
+    deployment = await publish({ provider, repoName: destination, create: create_new, token: credential.value, files, signal })
   } catch (failure) {
     const providerStatus = failure instanceof ProviderHTTPError ? failure.status : undefined
     const code = failure && typeof failure === 'object' && 'code' in failure ? failure.code : undefined
@@ -146,18 +150,33 @@ async function publishArtifact(job) {
   if (await finish(deployment)) console.info('Primo queued publish completed', context)
 }
 
+async function removeJobArtifacts(id) {
+  while (true) {
+    const { data: objects, error: listError } = await bucket.list(id, { limit: 100 })
+    if (listError) return false
+    if (!objects?.length) return true
+    const { error: removeError } = await bucket.remove(objects.map(({ name }) => `${id}/${name}`))
+    if (removeError) return false
+    if (objects.length < 100) return true
+  }
+}
+
+export async function discardCompletedZip(job) {
+  if (job.kind !== 'zip' || job.state !== 'completed') throw error(409, 'Only completed ZIPs can be discarded')
+  if (!await removeJobArtifacts(job.id)) throw error(502, 'Could not discard the ZIP file')
+  const { error: progressError } = await admin.from('primo_deployment_progress').delete().eq('id', job.id)
+  if (progressError) throw error(502, 'Could not dismiss the ZIP notification')
+  const { error: jobError } = await jobs().delete().eq('id', job.id)
+  if (jobError) throw error(502, 'Could not remove the discarded ZIP job')
+}
+
 async function cleanupJobs() {
   await rpc('primo_expire_render_jobs', {})
   const cutoff = new Date(Date.now() - 86_400_000).toISOString()
   const { data: expired, error: failure } = await jobs().select('id').lt('finished_at', cutoff).limit(50)
   if (failure) throw failure
   for (const { id } of expired || []) {
-    const { data, error: listError } = await bucket.list(id, { limit: 100 })
-    if (listError) continue
-    if (data?.length) {
-      const { error: removeError } = await bucket.remove(data.map(({ name }) => `${id}/${name}`))
-      if (removeError || data.length === 100) continue
-    }
+    if (!await removeJobArtifacts(id)) continue
     await jobs().delete().eq('id', id)
   }
   // Input uploads and enqueue RPCs are separate operations. Remove abandoned uploads after the same grace period.
@@ -178,13 +197,17 @@ export function startQueuedPublisher() {
   if (!queuedRendering() || started) return
   renderLimits()
   started = true
-  let nextCleanup = 0
+  async function cleanup() {
+    try {
+      await cleanupJobs()
+    } catch (failure) {
+      console.warn('Primo render queue cleanup failed', { code: failure?.code })
+    } finally {
+      setTimeout(cleanup, 30_000).unref()
+    }
+  }
   async function poll() {
     try {
-      if (Date.now() >= nextCleanup) {
-        nextCleanup = Date.now() + 30_000
-        await cleanupJobs().catch(() => console.warn('Primo render queue cleanup failed'))
-      }
       const job = await rpc('primo_claim_publish', {})
       if (job) await publishArtifact(job)
     } catch (failure) {
@@ -193,5 +216,6 @@ export function startQueuedPublisher() {
       setTimeout(poll, 1000).unref()
     }
   }
+  void cleanup()
   void poll()
 }

@@ -73,12 +73,12 @@ export async function load({ data, depends, params, parent }) {
       .select()
       .match({ site: site.id })
       .order('created_at', { ascending: true }),
-    supabase.from('symbols').select().match({ site: site.id }).order('index', { ascending: true }),
+    supabase.from('symbols').select().match({ site: site.id }).order('index', { ascending: true }).order('id'),
     supabase
       .from('sections')
       .select('id, page, index, content, symbol')
       .match({ page: page['id'] })
-      .order('index', { ascending: true }),
+      .order('index', { ascending: true }).order('id'),
   ])
 
   return {

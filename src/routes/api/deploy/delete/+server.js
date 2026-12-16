@@ -1,36 +1,36 @@
+import { randomUUID } from 'node:crypto'
 import { error, json } from '@sveltejs/kit'
-import supabase_admin from '$lib/supabase/admin'
+import admin from '$lib/supabase/admin'
 import { validSiteId } from '$lib/server/build/request.js'
-import { validDestination } from '$lib/server/build/providers.js'
-import { ProviderHTTPError, requestProvider } from '$lib/server/build/provider-request.js'
+import { assertServerAdmin, releaseRepositoryOperation, removeRepository, repositoryDestination } from '$lib/server/build/site-deletion.js'
 
 export async function POST({ request, locals }) {
-  if (!await locals.getSession()) throw error(401, 'Sign in to delete a repository')
-  const { data: admin } = await locals.supabase.rpc('is_server_admin')
-  if (!admin) throw error(403, 'Only server administrators can delete a repository')
+  await assertServerAdmin(locals)
   const { site_id } = await request.json()
   if (!validSiteId(site_id)) throw error(400, 'Invalid site ID')
-
-  const { data: site } = await locals.supabase.from('sites').select('active_deployment').eq('id', site_id).maybeSingle()
-  const deployment = site?.active_deployment
-  const provider = deployment?.provider || (deployment?.repo?.html_url ? 'github' : 'gitlab')
-  const name = deployment?.repo?.full_name
-  if (!validDestination(provider, name)) throw error(404, 'Publishing destination not found')
-  const { data: credential } = await supabase_admin
-    .from('config').select('value').eq('id', provider + '_token').maybeSingle()
-  if (!credential?.value) throw error(422, 'Publishing account is disconnected')
-
+  const getDeployment = async () => {
+    const { data, error: failure } = await admin.from('sites').select('active_deployment').eq('id', site_id).single()
+    if (failure) throw error(404, 'Site not found')
+    return data.active_deployment
+  }
+  const deployment = await getDeployment()
+  const { provider, name } = repositoryDestination(deployment)
+  const build_id = randomUUID()
+  const { data: acquired, error: failure } = await admin.rpc('acquire_repository_operation', {
+    site: site_id, build: build_id, target_destination: `${provider}:${name}`,
+  })
+  if (failure) throw error(502, 'Could not reserve the publishing destination')
+  if (!acquired) throw error(409, 'This site or repository is in use')
   try {
-    const [url, headers] = provider === 'github'
-      ? [`https://api.github.com/repos/${name}`, { Authorization: `Bearer ${credential.value}` }]
-      : [`https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}`, { 'PRIVATE-TOKEN': credential.value }]
-    const response = await requestProvider(url, { method: 'DELETE', headers, signal: request.signal })
-    await response.body?.cancel().catch(() => {})
+    const latest = repositoryDestination(await getDeployment())
+    if (latest.provider !== provider || latest.name !== name) throw error(409, 'The publishing destination changed')
+    await removeRepository({ provider, name }, AbortSignal.timeout(60_000))
+    const { data: saved, error: saveError } = await admin.rpc('save_repository_result', {
+      site: site_id, build: build_id, deployment: null,
+    })
+    if (saveError || !saved) throw error(502, 'The repository was deleted, but Primo could not clear the publishing destination')
     return json({ success: true })
-  } catch (failure) {
-    const message = failure instanceof ProviderHTTPError
-      ? failure.message
-      : 'The publishing provider could not delete the repository'
-    throw error(502, message)
+  } finally {
+    await releaseRepositoryOperation(site_id, build_id)
   }
 }

@@ -17,33 +17,41 @@ export async function POST({ request, locals, url }) {
   }
 
   const table = site ? 'collaborators' : 'server_members'
-  const { data: existing, error: lookup_error } = await supabase_admin
-    .from('users').select('id').eq('email', email).maybeSingle()
+  const lookup = () => supabase_admin.rpc('find_primo_invitee', { email_address: email })
+  const { data: existing, error: lookup_error } = await lookup()
   if (lookup_error) throw error(500, lookup_error.message)
 
   let invitee = existing
+  let invitation_sent = false
   if (!invitee) {
     const redirect = new URL('/auth/set-password', url.origin)
     redirect.searchParams.set('email', email)
     const { data, error: invite_error } = await supabase_admin.auth.admin.inviteUserByEmail(
       email, { redirectTo: redirect.toString() }
     )
-    if (invite_error) throw error(400, invite_error.message)
-    invitee = data.user
-    const { error: profile_error } = await supabase_admin.from('users').insert({ id: invitee.id, email })
-    if (profile_error) throw error(500, profile_error.message)
+    if (invite_error) {
+      const { data: concurrent, error: retry_error } = await lookup()
+      if (retry_error) throw error(500, retry_error.message)
+      if (!concurrent) throw error(400, invite_error.message)
+      invitee = concurrent
+    } else {
+      invitee = data.user.id
+      invitation_sent = true
+    }
   }
 
-  const grant = { user: invitee.id, ...(site ? { site } : {}) }
-  const { data: grants, error: read_error } = await supabase_admin
-    .from(table).select('id').match(grant).limit(1)
-  if (read_error) throw error(500, read_error.message)
-  if (!grants.length) {
-    const { error: grant_error } = await supabase_admin.from(table).insert({ ...grant, role })
-    if (grant_error) throw error(500, grant_error.message)
-  }
+  const { error: profile_error } = await supabase_admin.from('users').upsert({ id: invitee, email }, {
+    onConflict: 'id', ignoreDuplicates: true,
+  })
+  if (profile_error) throw error(500, profile_error.message)
 
-  if (!existing) {
+  const grant = { user: invitee, role, ...(site ? { site } : {}) }
+  const { error: grant_error } = await supabase_admin.from(table).upsert(grant, {
+    onConflict: site ? 'site,user' : 'user', ignoreDuplicates: true,
+  })
+  if (grant_error) throw error(500, grant_error.message)
+
+  if (invitation_sent) {
     const { error: record_error } = await supabase_admin.from('invitations').insert({
       site, role, email, inviter_email: user.email, server_invitation: !site,
     })

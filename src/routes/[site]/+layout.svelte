@@ -1,6 +1,7 @@
 <script>
 	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
 	import EditorRealtime from '$lib/components/EditorRealtime.svelte'
+	import { invalidate } from '$app/navigation'
 	import DeploymentProgress from '$lib/components/DeploymentProgress.svelte'
 
 	export let data
@@ -16,12 +17,24 @@
 		})
 		if (response.status === 202) {
 			const { jobId } = await response.json()
-			do {
-				await new Promise((resolve) => setTimeout(resolve, 1000))
-				response = await fetch(`/api/deploy/jobs/${jobId}`, {
-					headers: { Accept: downloading ? 'application/zip, application/json' : 'application/json' }
-				})
-			} while (response.status === 202)
+			let failures = 0
+			while (true) {
+				await new Promise((resolve) => setTimeout(resolve, 1000 * Math.min(2 ** failures, 8)))
+				try {
+					response = await fetch(`/api/deploy/jobs/${jobId}`, {
+						headers: { Accept: downloading ? 'application/zip, application/json' : 'application/json' }
+					})
+				} catch (error) {
+					if (++failures > 5) throw error
+					continue
+				}
+				if ([429, 502, 504].includes(response.status) ||
+					(response.status === 503 && !response.headers.get('x-primo-build-id'))) {
+					if (++failures <= 5) continue
+				}
+				if (response.status !== 202) break
+				failures = 0
+			}
 		}
 		const buildId = response.headers.get('x-primo-build-id')
 		if (!response.ok) {
@@ -52,64 +65,43 @@
 
 	database_subscribe(async ({ table, action, data, id, match, order }) => {
 		let res
-		if (table === 'config' && action === 'upsert') {
-			const { error } = await supabase.from(table).upsert(data)
-			if (error) throw new Error(error.message)
-			return
-		} else if (action === 'save_block') {
-			const { error } = await supabase.rpc('save_block', data)
-			if (error) throw new Error(error.message)
-			return
+		if (['save_block', 'save_editor_record', 'edit_page_blocks', 'reorder_editor_symbols', 'change_site_language', 'remove_editor_pages', 'restore_editor_pages', 'remove_editor_symbol', 'restore_editor_symbol'].includes(action)) {
+			res = await supabase.rpc(action, data)
 		} else if (action === 'insert') {
+			if (Array.isArray(data) && !data.length) return []
 			res = await supabase.from(table).insert(data)
-		} else if (action === 'update' && table === 'symbols') {
-			const { error } = await supabase.from(table).update(data).eq('id', id).select('id').single()
-			if (error) throw new Error(error.message)
-			return
 		} else if (action === 'update') {
-			res = await supabase.from(table).update(data).eq('id', id)
+			res = await supabase.from(table).update(data).eq('id', id).select('id').single()
 		} else if (action === 'delete') {
-			if (id) {
-				res = await supabase.from(table).delete().eq('id', id).select()
-			} else if (match) {
-				res = await supabase.from(table).delete().match(match).select()
-			}
+			const query = supabase.from(table).delete()
+			res = id ? await query.eq('id', id).select() : await query.match(match).select()
+			if (id && !res.error && !res.data.length) throw new Error('This record is no longer available')
 		} else if (action === 'upsert') {
+			if (Array.isArray(data) && !data.length) return []
 			res = await supabase.from(table).upsert(data)
 		} else if (action === 'select') {
-			if (order) {
-				res = await supabase
-					.from(table)
-					.select(data)
-					.match(match)
-					.order(order[0], order[1])
-			} else {
-				res = await supabase.from(table).select(data).match(match)
-			}
+			const query = supabase.from(table).select(data).match(match)
+			res = await (order ? query.order(...order) : query)
 		}
 		if (res?.error) {
-			console.log('Database error: ', {
-				res,
-				query: { table, action, id, match, order }
-			})
+			void invalidate('app:data').catch(console.error)
+			throw new Error(res.error.code === '23505' && table === 'pages'
+				? 'That page URL is already in use.' : res.error.message)
 		}
 		return res?.data
 	})
 
 	storage_subscribe(async ({ bucket, action, key, file, options }) => {
-		if (action === 'upload') {
-			await supabase.storage.from(bucket).upload(key, file, options)
-			if (bucket === 'images') {
-				const { data: res } = supabase.storage.from(bucket).getPublicUrl(key)
-				if(res.publicUrl.indexOf('https://db') === 0) res.publicUrl.replace('https://db', 'https://cdn')
-				return res.publicUrl
-			}
-		}
+		if (action !== 'upload') return
+		const { error } = await supabase.storage.from(bucket).upload(key, file, options)
+		if (error) throw new Error(error.message)
+		if (bucket === 'images') return supabase.storage.from(bucket).getPublicUrl(key).data.publicUrl
 	})
 </script>
 
 {#key data.site.id}
-	<EditorRealtime {supabase} siteId={data.site.id} pageId={data.page.id} email={data.session?.user.email} />
+	<EditorRealtime {supabase} siteId={data.site.id} pageId={data.page.id} email={data.session?.user.email}
+		recordIds={{ sections: data.sections.map(({ id }) => id), pages: data.pages.map(({ id }) => id), symbols: data.symbols.map(({ id }) => id) }} />
 	{#if data.queuedRendering}
 		<DeploymentProgress {supabase} siteId={data.site.id} />
 	{/if}

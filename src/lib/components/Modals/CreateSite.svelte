@@ -24,40 +24,25 @@
 	let preview = '<div></div>'
 
 	async function createSite() {
+		if (!canCreateSite || finishing) return
 		finishing = true
-
-		if (duplicated_site) {
-			onSuccess(
-				{
-					...duplicated_site,
-					site: {
-						...duplicated_site.site,
-						url: site_url,
-						name: site_name
-					}
-				},
-				preview
-			)
-		} else {
-			const home_page = selected_theme.pages.find((page) => page.url === 'index')
-			const preview = await buildStaticPage({
-				page: home_page,
-				site: selected_theme.site,
-				page_sections: selected_theme.sections.filter((section) => section.page === home_page.id),
-				page_symbols: selected_theme.symbols,
+		message = ''
+		try {
+			const source = duplicated_site || selected_theme
+			const home = source.pages.find(({ url, parent }) => url === 'index' && !parent)
+			if (!home) throw new Error('The site has no home page')
+			const screenshot = duplicated_site ? preview : (await buildStaticPage({
+				page: home,
+				site: source.site,
+				page_sections: source.sections.filter(({ page }) => page === home.id),
+				page_symbols: source.symbols,
 				no_js: true
-			})
-			onSuccess(
-				{
-					...selected_theme,
-					site: {
-						...selected_theme.site,
-						url: site_url,
-						name: site_name
-					}
-				},
-				preview.html
-			)
+			}))?.html
+			await onSuccess({ ...source, site: { ...source.site, url: site_url, name: site_name } }, screenshot)
+		} catch (error) {
+			message = error.message
+		} finally {
+			finishing = false
 		}
 	}
 
@@ -155,11 +140,12 @@
 					</label>
 				</div>
 			</footer>
+			{#if message}<p role="alert">{message}</p>{/if}
 			<div class="submit">
 				<PrimaryButton
 					type="submit"
 					label={duplicatingSite ? 'Duplicate Site' : 'Create Site'}
-					disabled={!canCreateSite && primo_json_valid}
+					disabled={!canCreateSite || !primo_json_valid}
 					{loading}
 				/>
 			</div>

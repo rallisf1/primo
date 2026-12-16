@@ -19,6 +19,20 @@ export function validDestination(provider, name) {
     && parts.every((part) => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..')
 }
 
+export async function resolvePublishingDestination(provider, name, create, token, signal) {
+  const request = provider === 'github'
+    ? { base: github, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } }
+    : { base: gitlab, headers: { 'PRIVATE-TOKEN': token } }
+  const path = create ? '/user' : provider === 'github' ? `/repos/${name}` : `/projects/${encodeURIComponent(name)}`
+  const { data } = await readProviderJSON(request.base + path, { headers: request.headers, signal })
+  const owner = provider === 'github' ? data.login : data.username
+  const canonical = create && typeof owner === 'string'
+    ? `${owner}/${name.split('/').at(-1)}`
+    : provider === 'github' ? data.full_name : data.path_with_namespace
+  if (!validDestination(provider, canonical)) throw new Error('The publishing provider returned an invalid repository')
+  return canonical
+}
+
 /**
  * @typedef {{
  *   get(url: string | URL, options?: object): Promise<{ data: any, headers?: Headers }>,
@@ -64,7 +78,7 @@ async function publishGitLab({ repoName, create, token, files, signal }, client)
   const options = { signal, headers: { 'PRIVATE-TOKEN': token } }
   const projectUrl = `${gitlab}/projects/${encodeURIComponent(repoName)}`
   const { data: project } = create
-    ? await client.post(gitlab + '/projects', { name: repoName.split('/').at(-1), initialize_with_readme: true }, options)
+    ? await client.post(gitlab + '/projects', { name: repoName.split('/').at(-1), path: repoName.split('/').at(-1), initialize_with_readme: true }, options)
     : await client.get(projectUrl, options)
   const repository = `${gitlab}/projects/${project.id}/repository`
   const branch = project.default_branch || 'main'
