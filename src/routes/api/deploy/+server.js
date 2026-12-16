@@ -1,11 +1,13 @@
 import { error, isHttpError, json } from '@sveltejs/kit'
 import supabase_admin from '$lib/supabase/admin'
-import { buildForRequest, deploymentLog, validSiteId } from '$lib/server/build/request.js'
+import { enqueueBuild, queuedRendering } from '$lib/server/build/queued.js'
+import { buildForRequest, buildSnapshot, deploymentLog, validSiteId } from '$lib/server/build/request.js'
 import { publish, validDestination } from '$lib/server/build/providers.js'
 import { ProviderHTTPError } from '$lib/server/build/provider-request.js'
 
 export async function POST({ request, locals, url, setHeaders }) {
-  if (!await locals.getSession()) throw error(401, 'Sign in to publish')
+  const session = await locals.getSession()
+  if (!session) throw error(401, 'Sign in to publish')
   const { site_id, repo_name, create_new = false, provider } = await request.json()
   if (!validSiteId(site_id) || !validDestination(provider, repo_name) || typeof create_new !== 'boolean') {
     throw error(400, 'Invalid site or repository destination')
@@ -25,6 +27,14 @@ export async function POST({ request, locals, url, setHeaders }) {
     const changesDestination = create_new || activeProvider !== provider || active?.repo?.full_name !== repo_name
     if (!admin && changesDestination) {
       throw error(403, 'Only server administrators can set a publishing destination')
+    }
+
+    if (queuedRendering()) {
+      diagnostics.start('queue-publish')
+      const snapshot = await buildSnapshot(locals.supabase, site_id)
+      await enqueueBuild({ id: buildId, site: site_id, requester: session.user.id, kind: 'publish',
+        input: { snapshot, origin: url.origin }, options: { provider, repo_name, create_new } })
+      return json({ jobId: buildId }, { status: 202 })
     }
 
     diagnostics.start('reserve-publish')

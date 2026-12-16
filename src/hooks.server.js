@@ -1,6 +1,9 @@
 import supabase_admin from '$lib/supabase/admin'
 import { createServerClient } from '@supabase/ssr'
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLIC_KEY } from '$env/static/public'
+import { startQueuedPublisher } from '$lib/server/build/queued.js'
+
+export const init = startQueuedPublisher
 
 /** @type {import('@sveltejs/kit').Handle} */
 export async function handle({ resolve, event }) {

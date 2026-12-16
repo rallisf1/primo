@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit'
 
 /** @type {import('@sveltejs/kit').Load} */
-export async function load({ depends, params, parent }) {
+export async function load({ data, depends, params, parent }) {
   depends('app:data')
 
   const { supabase, session, user } = await parent()
@@ -88,5 +88,6 @@ export async function load({ depends, params, parent }) {
     sections,
     symbols,
     site_role,
+    queuedRendering: data?.queuedRendering ?? false,
   }
 }

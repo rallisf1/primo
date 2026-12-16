@@ -1,9 +1,11 @@
 import { error, isHttpError, json } from '@sveltejs/kit'
 import JSZip from 'jszip'
+import { enqueueBuild, queuedRendering } from '$lib/server/build/queued.js'
 import { buildForRequest, buildSnapshot, deploymentLog, rendererFallback, validSiteId } from '$lib/server/build/request.js'
 
 export async function POST({ locals, request, url, setHeaders }) {
-  if (!await locals.getSession()) throw error(401, 'Sign in to download a site')
+  const session = await locals.getSession()
+  if (!session) throw error(401, 'Sign in to download a site')
   const { site_id } = await request.json()
   if (!validSiteId(site_id)) throw error(400, 'Invalid site ID')
 
@@ -13,6 +15,11 @@ export async function POST({ locals, request, url, setHeaders }) {
   try {
     diagnostics.start('load-snapshot')
     snapshot = await buildSnapshot(locals.supabase, site_id)
+    if (queuedRendering()) {
+      await enqueueBuild({ id: diagnostics.buildId, site: site_id, requester: session.user.id, kind: 'zip',
+        input: { snapshot, origin: url.origin }, options: { name: snapshot.site.name } })
+      return json({ jobId: diagnostics.buildId }, { status: 202 })
+    }
     const { files, site } = await buildForRequest(locals.supabase, site_id, url.origin, request.signal, diagnostics, snapshot)
     diagnostics.start('create-zip', { files: files.length })
     const zip = new JSZip()

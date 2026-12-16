@@ -7,6 +7,7 @@ import { dirname } from 'node:path'
 import { rollup } from 'rollup'
 import { VERSION } from 'svelte/compiler'
 import { compileBlocks, componentProps, npmOrigin } from '@primocms/builder/compiler'
+export { buildPage, buildSite } from '@primocms/builder/compiler'
 import postcss from 'postcss'
 import nested from 'postcss-nested'
 import autoprefixer from 'autoprefixer'
@@ -19,6 +20,14 @@ const localPackages = new Map([
   ['/npm/clsx/', new URL('../', import.meta.resolve('clsx'))],
   ['/npm/devalue/', new URL('./', import.meta.resolve('devalue'))],
 ])
+// Serve the pinned dependencies used by imported v2 sites without a CDN round trip.
+for (const name of ['@iconify/svelte', 'svelte-scrollto-element', 'slug']) {
+  const manifestPath = require.resolve(name + '/package.json')
+  const root = pathToFileURL(dirname(manifestPath) + '/')
+  const { version } = require(manifestPath)
+  localPackages.set(`/npm/${name}/`, root)
+  localPackages.set(`/npm/${name}@${version}/`, root)
+}
 const maxModuleBytes = 2 * 1024 * 1024
 const maxRenderBytes = 8 * 1024 * 1024
 const defaultImage = 'node:24-bookworm-slim'
@@ -172,12 +181,21 @@ export function createRenderer(signal, execute) {
         return readFile(path, 'utf8')
       }
       const deadline = AbortSignal.timeout(10_000)
-      const response = await fetch(url, {
-        redirect: 'error',
-        signal: signal ? AbortSignal.any([signal, deadline]) : deadline
-      })
+      let response
+      try {
+        response = await fetch(url, {
+          redirect: 'error',
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline
+        })
+      } catch (failure) {
+        signal?.throwIfAborted()
+        const cause = failure instanceof Error ? failure.cause : undefined
+        const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
+        const detail = typeof code === 'string' ? code : failure instanceof Error ? failure.name : 'fetch failed'
+        throw new Error(`Could not fetch ${url.hostname}${url.pathname} (${detail})`, { cause: failure })
+      }
       if (!response.ok || !response.body) {
-        throw Object.assign(new Error(`Could not load ${url.pathname}`), { status: response.status })
+        throw Object.assign(new Error(`Could not load ${url.hostname}${url.pathname} (HTTP ${response.status})`), { status: response.status })
       }
       const chunks = []
       let size = 0

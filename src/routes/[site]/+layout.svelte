@@ -1,6 +1,7 @@
 <script>
 	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
 	import EditorRealtime from '$lib/components/EditorRealtime.svelte'
+	import DeploymentProgress from '$lib/components/DeploymentProgress.svelte'
 
 	export let data
 
@@ -8,16 +9,25 @@
 
 	deploy_subscribe(async (payload, create_new) => {
 		const downloading = payload.mode === 'zip'
-		const response = await fetch(downloading ? '/api/deploy/zip' : '/api/deploy', {
+		let response = await fetch(downloading ? '/api/deploy/zip' : '/api/deploy', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json', Accept: downloading ? 'application/zip, application/json' : 'application/json' },
 			body: JSON.stringify({ ...payload, create_new })
 		})
+		if (response.status === 202) {
+			const { jobId } = await response.json()
+			do {
+				await new Promise((resolve) => setTimeout(resolve, 1000))
+				response = await fetch(`/api/deploy/jobs/${jobId}`, {
+					headers: { Accept: downloading ? 'application/zip, application/json' : 'application/json' }
+				})
+			} while (response.status === 202)
+		}
 		const buildId = response.headers.get('x-primo-build-id')
 		if (!response.ok) {
 			const details = await response.json().catch(() => ({}))
 			console.error('Primo server deployment failed', {
-				buildId, siteId: payload.site_id, mode: downloading ? 'zip' : 'publish', status: response.status
+				buildId, siteId: payload.site_id, mode: downloading ? 'zip' : 'publish', status: response.status, reason: details.message
 			})
 			throw new Error(details.message || 'The site build failed')
 		}
@@ -100,6 +110,9 @@
 
 {#key data.site.id}
 	<EditorRealtime {supabase} siteId={data.site.id} pageId={data.page.id} email={data.session?.user.email} />
+	{#if data.queuedRendering}
+		<DeploymentProgress {supabase} siteId={data.site.id} />
+	{/if}
 {/key}
 
 <Primo
