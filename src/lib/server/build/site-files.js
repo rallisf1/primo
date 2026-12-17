@@ -1,4 +1,4 @@
-export const siteBuckets = ['sites', 'images']
+export const siteBuckets = ['sites', 'images', 'files']
 
 export async function listSiteFiles(bucket, path) {
   const files = []

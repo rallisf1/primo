@@ -17,6 +17,7 @@
     "@primocms/builder": "../builder",
     "@supabase/ssr": "^0.8",
     "@supabase/supabase-js": "^2.89",
+    "@svar-ui/svelte-filemanager": "2.6.0",
     "autoprefixer": "^10.3.6",
     "clsx": "^2",
     "devalue": "^5",

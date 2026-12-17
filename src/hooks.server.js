@@ -3,11 +3,14 @@ import { createServerClient } from '@supabase/ssr'
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLIC_KEY } from '$env/static/public'
 import { startQueuedPublisher } from '$lib/server/build/queued.js'
 
+import { retryAssetCleanup } from '$lib/server/site-assets.js'
 import { startSiteFileCleanup } from '$lib/server/build/site-deletion.js'
 
 export function init() {
   startQueuedPublisher()
   startSiteFileCleanup()
+  const assetCleanup = setInterval(() => void retryAssetCleanup().catch(console.warn), 30_000)
+  assetCleanup.unref()
 }
 
 /** @type {import('@sveltejs/kit').Handle} */

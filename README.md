@@ -48,6 +48,8 @@ Set `ORIGIN` in `primo/.env` to the exact URL you open in your browser, such as 
 
 For an existing database, back it up and apply the SQL files in `supabase/migrations` in filename order before starting the new service. For a fresh install, run the checked-in `primo_schema.sql`, which includes those changes.
 
+The file manager uses the public `images` and `files` buckets. For the default 10 MiB upload limit, start the Node service with `BODY_SIZE_LIMIT=10M` or higher. If you set `PRIMO_ASSET_MAX_BYTES`, set the Node and reverse proxy body limits at least as high.
+
 For queued builds without a Docker socket in Primo, use the [standalone renderer](../renderer/README.md) with Tinbase. In local-rendering mode, Git publishing requires a running Docker or Podman engine accessible to the Primo service account. Primo pulls its default `node:24-bookworm-slim` image when it is missing. You can also pull it before starting Primo. Set `PRIMO_BUILD_CONTAINER_RUNTIME=podman` to use Podman, or `PRIMO_BUILD_IMAGE` to select an already-installed Node image. Render containers receive page inputs over stdin, have no network access, and return rendered output over stdout. Primo fetches supported package dependencies from the npm CDN separately. Configure the Git destination as a server admin. Members with site access can then republish to the saved destination.
 
 ZIP export uses the same server renderer when available. If the container runtime cannot start a render, Primo sends an authorized snapshot of the saved site to your browser, which renders it and creates the ZIP. Keep the editor tab open until the download starts.

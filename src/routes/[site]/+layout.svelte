@@ -1,12 +1,31 @@
 <script>
 	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
 	import EditorRealtime from '$lib/components/EditorRealtime.svelte'
+	import { onDestroy } from 'svelte'
+	import AssetManagerDialog from '$lib/components/AssetManagerDialog.svelte'
+	import { requestAssets } from '$lib/site-assets-client'
 	import { invalidate } from '$app/navigation'
 	import DeploymentProgress from '$lib/components/DeploymentProgress.svelte'
 
 	export let data
 
 	const { supabase } = data
+	let assetDialog
+	let resolveAsset
+	$: if (assetDialog && assetDialog.siteId !== data.site.id) closeAssets(null)
+	onDestroy(() => closeAssets(null))
+
+	function openAssets(picker = false) {
+		closeAssets(null)
+		assetDialog = { siteId: data.site.id, picker }
+		return new Promise((resolve) => { resolveAsset = resolve })
+	}
+
+	function closeAssets(selected) {
+		resolveAsset?.(selected)
+		resolveAsset = null
+		assetDialog = null
+	}
 
 	deploy_subscribe(async (payload, create_new) => {
 		const downloading = payload.mode === 'zip'
@@ -93,9 +112,14 @@
 
 	storage_subscribe(async ({ bucket, action, key, file, options }) => {
 		if (action !== 'upload') return
+		if (bucket === 'images') {
+			const slash = key.indexOf('/')
+			const siteId = key.slice(0, slash)
+			const name = key.slice(slash + 1)
+			return (await requestAssets(siteId, { bucket, action, name, file })).url
+		}
 		const { error } = await supabase.storage.from(bucket).upload(key, file, options)
 		if (error) throw new Error(error.message)
-		if (bucket === 'images') return supabase.storage.from(bucket).getPublicUrl(key).data.publicUrl
 	})
 </script>
 
@@ -107,7 +131,14 @@
 	{/if}
 {/key}
 
+{#if assetDialog}
+	{#key assetDialog}
+		<AssetManagerDialog {...assetDialog} onClose={closeAssets} />
+	{/key}
+{/if}
+
 <Primo
+	{openAssets}
 	role={data.site_role}
 	librarySites={data.sites ?? []}
 	data={{

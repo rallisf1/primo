@@ -51,10 +51,11 @@ export function cloneSiteSnapshot(snapshot, { id, name, url }, createId = random
   }
 }
 
-export async function copySiteFiles(storage, sourceId, copyPath) {
+export async function copySiteFiles(storage, sourceId, copyPath, checkLease) {
   for (const name of siteBuckets) {
     const bucket = storage.from(name)
     for (const source of await listSiteFiles(bucket, sourceId)) {
+      await checkLease?.()
       const { error } = await bucket.copy(source, copyPath(source))
       if (error) throw error
     }
