@@ -4,41 +4,48 @@
 	import TextField from '$lib/ui/TextField.svelte'
 	import PrimaryButton from '$lib/ui/PrimaryButton.svelte'
 	import { validate_url } from '$lib/utils'
-	import { validate_site_structure_v2 } from '@primocms/builder'
+	import { createStarterSite } from '$lib/starter-site'
+	import { buildStaticPage, createUUID, validate_site_structure_v2 } from '@primocms/builder'
 	import Icon from '@iconify/svelte'
-	import { buildStaticPage } from '@primocms/builder'
-	import Themes from '../Themes.svelte'
 
 	export let onSuccess = (newSite, preview) => {}
 
 	let loading = false
 	let finishing = false
-	let site_name = ``
-	let site_url = ``
-	let selected_theme
+	let site_name = ''
+	let site_url = ''
 	let siteIDFocused = false
 	let message = ''
-	$: canCreateSite = site_name && site_url && (selected_theme || duplicated_site)
+	let importName = ''
+	let imported = null
+	let preview = null
+	let importRevision = 0
 
-	let duplicated_site = null
-	let preview = '<div></div>'
+	$: canCreateSite = site_name.trim() && site_url && !loading && (!importName || imported)
+
+	async function buildPreview(site) {
+		const home = site.pages.find(({ url, parent }) => url === 'index' && !parent)
+		if (!home) throw new Error('The site has no home page')
+		const result = await buildStaticPage({
+			page: home,
+			site: site.site,
+			page_sections: site.sections.filter(({ page }) => page === home.id),
+			page_symbols: site.symbols,
+			no_js: true,
+		})
+		return result?.html
+	}
 
 	async function createSite() {
 		if (!canCreateSite || finishing) return
 		finishing = true
 		message = ''
 		try {
-			const source = duplicated_site || selected_theme
-			const home = source.pages.find(({ url, parent }) => url === 'index' && !parent)
-			if (!home) throw new Error('The site has no home page')
-			const screenshot = duplicated_site ? preview : (await buildStaticPage({
-				page: home,
-				site: source.site,
-				page_sections: source.sections.filter(({ page }) => page === home.id),
-				page_symbols: source.symbols,
-				no_js: true
-			}))?.html
-			await onSuccess({ ...source, site: { ...source.site, url: site_url, name: site_name } }, screenshot)
+			const details = { name: site_name.trim(), url: site_url }
+			const data = imported
+				? { ...imported, site: { ...imported.site, ...details } }
+				: createStarterSite(details, createUUID)
+			await onSuccess(data, imported ? preview : null)
 		} catch (error) {
 			message = error.message
 		} finally {
@@ -50,55 +57,38 @@
 		site_url = validate_url(siteIDFocused ? site_url : site_name)
 	}
 
-	let duplicatingSite = false
-	let primo_json_valid = true
-	function readJsonFile({ currentTarget }) {
-		const file = currentTarget?.files?.[0]
+	function clearImport() {
+		importRevision++
+		importName = ''
+		imported = null
+		preview = null
+		message = ''
+		loading = false
+	}
+
+	async function readJsonFile({ currentTarget }) {
+		const file = currentTarget.files?.[0]
 		if (!file) return
+		currentTarget.value = ''
+		clearImport()
+		const revision = importRevision
+		importName = file.name
 		loading = true
-		duplicatingSite = true
-		primo_json_valid = true
-		duplicated_site = null
-
-		const reader = new FileReader()
-		reader.onload = async function () {
-			try {
-				if (typeof reader.result !== 'string') throw new Error('Could not read the file')
-				const uploaded = JSON.parse(reader.result)
-				const converted = validate_site_structure_v2(uploaded)
-				if (converted) {
-					duplicated_site = converted
-
-					const home_page = duplicated_site.pages.find((page) => page.url === 'index')
-					if (!home_page) throw new Error('The site has no home page')
-
-					const page = await buildStaticPage({
-						page: home_page,
-						site: duplicated_site.site,
-						page_sections: duplicated_site.sections.filter(
-							(section) => section.page === home_page.id
-						),
-						page_symbols: duplicated_site.symbols,
-						no_js: true
-					})
-
-					preview = page.html
-				} else {
-					primo_json_valid = false
-				}
-			} catch (e) {
-				primo_json_valid = false
-				duplicated_site = null
-			} finally {
-				loading = false
+		try {
+			const data = validate_site_structure_v2(JSON.parse(await file.text()))
+			if (!data?.pages?.some(({ url, parent }) => url === 'index' && !parent)) {
+				throw new Error('Invalid Primo site file')
 			}
+			if (revision !== importRevision) return
+			imported = data
+			void buildPreview(data).then((html) => {
+				if (revision === importRevision) preview = html
+			}).catch(() => {})
+		} catch {
+			if (revision === importRevision) message = 'Invalid Primo site file'
+		} finally {
+			if (revision === importRevision) loading = false
 		}
-		reader.onerror = () => {
-			loading = false
-			primo_json_valid = false
-			duplicated_site = null
-		}
-		reader.readAsText(file)
 	}
 </script>
 
@@ -120,16 +110,9 @@
 					on:focus={() => (siteIDFocused = true)}
 				/>
 			</div>
-			{#if duplicatingSite && primo_json_valid}
-				<div class="site-thumbnail">
-					<SiteThumbnail {preview} />
-				</div>
-			{:else if duplicatingSite && !primo_json_valid}
-				<div class="error">
-					<p>Invalid Primo site file</p>
-				</div>
-			{:else}
-				<Themes on:select={({ detail }) => (selected_theme = detail)} />
+			{#if importName}
+				<p>{importName} <button type="button" class="clear-import" on:click={clearImport}>Clear import</button></p>
+				{#if preview}<div class="site-thumbnail"><SiteThumbnail {preview} /></div>{/if}
 			{/if}
 			<footer>
 				<div id="upload-json">
@@ -144,15 +127,15 @@
 			<div class="submit">
 				<PrimaryButton
 					type="submit"
-					label={duplicatingSite ? 'Duplicate Site' : 'Create Site'}
-					disabled={!canCreateSite || !primo_json_valid}
+					label={importName ? 'Duplicate Site' : 'Create Site'}
+					disabled={!canCreateSite}
 					{loading}
 				/>
 			</div>
 		</form>
 	{:else}
 		<div class="creating-site">
-			<span>{duplicatingSite ? 'Duplicating' : 'Creating'} {site_name}</span>
+			<span>{importName ? 'Duplicating' : 'Creating'} {site_name}</span>
 			{#key message}
 				<p>{message}</p>
 			{/key}
@@ -219,11 +202,7 @@
 		border: 1px solid var(--color-gray-8);
 	}
 
-	.error {
-		padding: 1rem;
-		background: #b00020;
-		margin-bottom: 1rem;
-	}
+	.clear-import { text-decoration: underline; }
 
 	.creating-site {
 		display: flex;

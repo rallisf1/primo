@@ -40,6 +40,16 @@
     })
   }
 
+  function duplicate_site(site) {
+    const urls = new Set(data.sites.map(({ url }) => url))
+    const base = site.url + '-copy'
+    let suggestedUrl = base
+    for (let suffix = 2; urls.has(suggestedUrl); suffix++) {
+      suggestedUrl = base + '-' + suffix
+    }
+    show({ id: 'DUPLICATE_SITE', props: { site, suggestedUrl } })
+  }
+
   async function delete_site(site) {
     show({
       id: 'DELETE_SITE',
@@ -128,6 +138,10 @@
                         icon="material-symbols:edit-square-outline-rounded"
                       />
                       <span>Rename</span>
+                    </button>
+                    <button on:click={() => duplicate_site(site)} class="site-button">
+                      <Icon icon="bxs:duplicate" />
+                      <span>Duplicate</span>
                     </button>
                     <button
                       class="site-button"
@@ -273,11 +287,12 @@
               grid-column: 1;
               display: flex;
               align-items: center;
+              flex-wrap: wrap;
+              gap: 0.4rem 0.75rem;
               color: var(--color-gray-3);
               margin-top: 0.5rem;
 
               button {
-                margin-right: 0.75rem;
 
                 span {
                   margin-left: 0.25rem;

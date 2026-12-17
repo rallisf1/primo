@@ -18,6 +18,10 @@ export const sites = {
     if (error) throw new Error(error.message)
     await invalidate('app:data')
   },
+  duplicate: async (site_id, details) => {
+    await postJSON('/api/sites/duplicate', { site_id, ...details })
+    await invalidate('app:data')
+  },
   delete: async (site, { delete_repo, delete_files }) => {
     await postJSON('/api/sites/delete', { site_id: site.id, delete_repo, delete_files })
     await invalidate('app:data')

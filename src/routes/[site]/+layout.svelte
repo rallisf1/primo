@@ -65,7 +65,7 @@
 
 	database_subscribe(async ({ table, action, data, id, match, order }) => {
 		let res
-		if (['save_block', 'save_editor_record', 'edit_page_blocks', 'reorder_editor_symbols', 'change_site_language', 'remove_editor_pages', 'restore_editor_pages', 'remove_editor_symbol', 'restore_editor_symbol'].includes(action)) {
+		if (['save_block', 'save_editor_record', 'edit_page_blocks', 'reorder_editor_symbols', 'change_site_language', 'remove_editor_pages', 'restore_editor_pages', 'remove_editor_symbol', 'restore_editor_symbol', 'copy_editor_symbol', 'undo_editor_symbol_copy'].includes(action)) {
 			res = await supabase.rpc(action, data)
 		} else if (action === 'insert') {
 			if (Array.isArray(data) && !data.length) return []
@@ -109,6 +109,7 @@
 
 <Primo
 	role={data.site_role}
+	librarySites={data.sites ?? []}
 	data={{
 		site: data.site,
 		pages: data.pages,

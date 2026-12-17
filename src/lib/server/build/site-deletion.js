@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit'
 import admin from '$lib/supabase/admin'
+import { removeSiteFiles } from './site-files.js'
 import { validDestination } from './providers.js'
 import { ProviderHTTPError, requestProvider } from './provider-request.js'
 
@@ -36,29 +37,8 @@ export async function removeRepository({ provider, name }, signal) {
   }
 }
 
-async function listSiteFiles(bucket, path) {
-  const files = []
-  for (let offset = 0; ; offset += 100) {
-    const { data, error: failure } = await bucket.list(path, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } })
-    if (failure) throw failure
-    for (const entry of data) {
-      const key = `${path}/${entry.name}`
-      if (entry.id) files.push(key)
-      else files.push(...await listSiteFiles(bucket, key))
-    }
-    if (data.length < 100) return files
-  }
-}
-
 export async function cleanupSiteFiles(id) {
-  for (const name of ['sites', 'images']) {
-    const bucket = admin.storage.from(name)
-    const files = await listSiteFiles(bucket, id)
-    for (let offset = 0; offset < files.length; offset += 100) {
-      const { error } = await bucket.remove(files.slice(offset, offset + 100))
-      if (error) throw error
-    }
-  }
+  await removeSiteFiles(admin.storage, id)
   const { error } = await admin.from('site_file_cleanup').delete().eq('site_id', id)
   if (error) throw error
 }
