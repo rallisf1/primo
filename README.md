@@ -96,5 +96,15 @@ Third-party services (all can be signed into with Github):
 
 For more details see this step-by-step installation [video guide](<https://www.youtube.com/watch?v=LEcKmhJsUzo>)
 
+## Bases and Base Pages
+
+Use **Bases** in the editor to define fields and manage records. Create an editor page for a template’s blocks, then open **Bases → Base Page settings** on that page. Choose a base, a route prefix, and a Text field with the URL slug in each English record. **Preview as** renders the selected record, including drafts, for users with site access.
+
+Use the Svelte prop **record** in template blocks and page head code. Its **parent** and **ancestors** properties contain link metadata. For listings, add a **Base records** field to a block and use its field key as an array in code. Select **Current record** in a children query to list products in the category being rendered.
+
+A base can point its parent field at another base on the same site, or at itself. Parent changes affect breadcrumbs and lists. Published URLs use the template’s prefix and each record’s slug. The next publish uses the latest saved values on published records.
+
+Apply migration 202612020012 before restarting Primo. Rebuild Builder and Primo together and update all renderer workers for the new build snapshot and export format.
+
 ## Updating
 You can merge upstream updates by clicking 'Sync fork' on your forked repository. Your updates will automatically deploy to your web host.

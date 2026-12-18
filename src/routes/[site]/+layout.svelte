@@ -1,7 +1,12 @@
 <script>
-	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe } from '@primocms/builder'
+	import Primo, { database_subscribe, storage_subscribe, deploy_subscribe, locale } from '@primocms/builder'
 	import EditorRealtime from '$lib/components/EditorRealtime.svelte'
 	import { onDestroy } from 'svelte'
+	import { browser } from '$app/environment'
+	import { writable } from 'svelte/store'
+	import BaseManager from '$lib/components/BaseManager.svelte'
+	import BaseRecordPicker from '$lib/components/BaseRecordPicker.svelte'
+	import { loadBases, baseURL } from '$lib/bases-client'
 	import AssetManagerDialog from '$lib/components/AssetManagerDialog.svelte'
 	import { requestAssets } from '$lib/site-assets-client'
 	import { invalidate } from '$app/navigation'
@@ -10,6 +15,44 @@
 	export let data
 
 	const { supabase } = data
+	const bases = writable({ bases: [] })
+	const collectionPreview = writable(null)
+	let managingBases = false
+	let selectedRecord = null
+	let contextRequest
+	let contextFailure = ''
+	let currentPage
+	let previewRefresh = 0
+	$: $bases = { bases: data.bases, findRecords: (base, search) => loadBases(data.site.id, { view: 'records', base, search }) }
+	$: if (data.page.id !== currentPage) {
+		currentPage = data.page.id
+		selectedRecord = null
+		managingBases = false
+	}
+	$: needsContext = Boolean(data.base_template || data.sections?.some((section) =>
+		data.symbols?.find(({ id }) => id === section.symbol)?.fields.some(({ type }) => type === 'base-records')))
+	$: if (browser) loadContext(data, $locale, selectedRecord, needsContext, previewRefresh)
+	onDestroy(() => contextRequest?.abort())
+
+	async function loadContext(snapshot, lang, record, needed, _revision) {
+		contextRequest?.abort()
+		contextFailure = ''
+		if (!needed) { collectionPreview.set(null); return }
+		collectionPreview.update((previous) => previous?.page === snapshot.page.id ? previous : null)
+		const request = new AbortController()
+		contextRequest = request
+		try {
+			const context = await loadBases(snapshot.site.id, { view: 'context', page: snapshot.page.id, record, locale: lang }, request.signal)
+			if (!request.signal.aborted) collectionPreview.set({ ...context, page: snapshot.page.id })
+		} catch (error) {
+			if (!request.signal.aborted) { collectionPreview.set(null); contextFailure = error.message }
+		}
+	}
+
+	function basesChanged() {
+		previewRefresh++
+		void invalidate('app:data')
+	}
 	let assetDialog
 	let resolveAsset
 	$: if (assetDialog && assetDialog.siteId !== data.site.id) closeAssets(null)
@@ -107,6 +150,7 @@
 			throw new Error(res.error.code === '23505' && table === 'pages'
 				? 'That page URL is already in use.' : res.error.message)
 		}
+		if (needsContext && action !== 'select' && ['symbols','sections','pages'].includes(table)) previewRefresh++
 		return res?.data
 	})
 
@@ -139,6 +183,8 @@
 
 <Primo
 	{openAssets}
+	{bases}
+	{collectionPreview}
 	role={data.site_role}
 	librarySites={data.sites ?? []}
 	data={{
@@ -147,5 +193,25 @@
 		symbols: data.symbols
 	}}
 >
+	<svelte:fragment slot="toolbar">
+		<button type="button" class="base-toolbar" on:click={() => managingBases = true}>Bases</button>
+		{#if data.base_template}
+			<BaseRecordPicker site={data.site.id} base={data.base_template.base} selected={selectedRecord}
+				label="Preview as" onPick={(item) => selectedRecord = item?.id ?? null} />
+			{#if selectedRecord}
+				<a class="base-toolbar" href={baseURL(data.site.id, { view: 'preview', page: data.page.id, record: selectedRecord, locale: $locale })}
+					target="_blank" rel="noopener">Open preview</a>
+			{/if}
+		{/if}
+		{#if contextFailure}<span class="base-toolbar" role="alert">{contextFailure}</span>{/if}
+	</svelte:fragment>
+	{#if managingBases}
+		<BaseManager site={data.site} page={data.page} locales={Object.keys(data.site.content ?? { en: {} })}
+			onClose={() => managingBases = false} onChanged={basesChanged} />
+	{/if}
 	<slot />
 </Primo>
+
+<style>
+	.base-toolbar { color: inherit; padding: .35rem .5rem; border: 1px solid #6b7280; border-radius: .25rem; }
+</style>

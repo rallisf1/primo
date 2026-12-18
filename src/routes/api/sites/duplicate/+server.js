@@ -21,7 +21,7 @@ export async function POST({ request, locals }) {
   if (existing) throw error(409, 'That site URL is already in use.')
 
   return withSiteAssets(site_id, async (checkLease) => {
-    const snapshot = await buildSnapshot(locals.supabase, site_id)
+    const snapshot = await buildSnapshot(locals.supabase, site_id, { drafts: true })
     const id = randomUUID()
     const { data, copyPath } = cloneSiteSnapshot(snapshot, { id, name: name.trim(), url })
     const cleanup = () => removeSiteFiles(admin.storage, id).catch((failure) => {
@@ -36,7 +36,7 @@ export async function POST({ request, locals }) {
       throw error(502, 'Could not copy the website files and images')
     }
 
-    const { error: importError } = await locals.supabase.rpc('import_editor_site', { site_data: data })
+    const { error: importError } = await locals.supabase.rpc('import_collection_site', { site_data: data })
     if (importError) {
       // Postgres errors confirm the transaction rolled back. A lost response can leave the import committed.
       if (/^[A-Z0-9]{5}$/.test(importError.code)) {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { remapCollections } from '@primocms/builder/compiler'
 import { listSiteFiles, siteBuckets } from './site-files.js'
 
 export function cloneSiteSnapshot(snapshot, { id, name, url }, createId = randomUUID) {
@@ -22,8 +23,12 @@ export function cloneSiteSnapshot(snapshot, { id, name, url }, createId = random
     return value
   }
 
+  const { transformContent, ...collections } = remapCollections(snapshot, id, pageIds, createId, rewriteValue)
+
   function rewriteRecord({ code, content, ...record }) {
-    return { ...record, code: rewriteValue(code), content: rewriteValue(content) }
+    const fields = record.fields?.map((field) => field.type === 'base-records'
+      ? { ...field, default: transformContent(field.default) } : field)
+    return { ...record, fields, code: rewriteValue(code), content: transformContent(content) }
   }
 
   function copyPath(source) {
@@ -35,6 +40,7 @@ export function cloneSiteSnapshot(snapshot, { id, name, url }, createId = random
   return {
     copyPath,
     data: {
+      ...collections,
       site: { ...rewriteRecord(snapshot.site), id, name, url },
       pages: snapshot.pages.map((page) => ({
         ...rewriteRecord(page), id: pageIds.get(page.id), site: id,
@@ -45,7 +51,7 @@ export function cloneSiteSnapshot(snapshot, { id, name, url }, createId = random
       })),
       sections: snapshot.sections.map((section) => ({
         ...section, id: createId(), page: pageIds.get(section.page), symbol: symbolIds.get(section.symbol),
-        content: rewriteValue(section.content),
+        content: transformContent(section.content),
       })),
     },
   }

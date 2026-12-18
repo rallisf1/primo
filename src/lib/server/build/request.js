@@ -58,8 +58,8 @@ export function deploymentLog(siteId, mode) {
   }
 }
 
-export async function buildSnapshot(client, siteId) {
-  const { data, error: failure } = await client.rpc('site_build_snapshot', { site_id: siteId })
+export async function buildSnapshot(client, siteId, { drafts = false } = {}) {
+  const { data, error: failure } = await client.rpc('site_collection_snapshot', { site_id: siteId, include_drafts: drafts })
   if (failure) throw error(500, 'Could not load the saved site')
   if (!data) throw error(404, 'Site not found')
   return data

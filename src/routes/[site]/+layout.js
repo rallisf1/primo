@@ -67,7 +67,7 @@ export async function load({ data, depends, params, parent }) {
   if (!site_role) throw redirect(303, '/')
 
   // Get sorted pages, symbols, and sections
-  const [{ data: pages }, { data: symbols }, { data: sections }] = await Promise.all([
+  const [{ data: pages }, { data: symbols }, { data: sections }, { data: bases }, { data: basePages }] = await Promise.all([
     supabase
       .from('pages')
       .select()
@@ -79,6 +79,8 @@ export async function load({ data, depends, params, parent }) {
       .select('id, page, index, content, symbol')
       .match({ page: page['id'] })
       .order('index', { ascending: true }).order('id'),
+    supabase.from('bases').select('id, name, fields, parent_base').eq('site', site.id).order('name'),
+    supabase.from('base_pages').select('page, base, prefix, slug_field').eq('site', site.id),
   ])
 
   return {
@@ -88,6 +90,8 @@ export async function load({ data, depends, params, parent }) {
     sections,
     symbols,
     site_role,
+    bases: bases ?? [],
+    base_template: basePages?.find(({ page: id }) => id === page.id) ?? null,
     queuedRendering: data?.queuedRendering ?? false,
   }
 }

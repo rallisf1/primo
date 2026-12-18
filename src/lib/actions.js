@@ -4,7 +4,7 @@ import { invalidate } from '$app/navigation'
 
 export const sites = {
   create: async (data, preview = null) => {
-    const { error } = await supabase.rpc('import_editor_site', { site_data: data })
+    const { error } = await supabase.rpc('import_collection_site', { site_data: data })
     if (error) throw new Error(error.message)
     if (preview) {
       const { error: uploadError } = await supabase.storage
